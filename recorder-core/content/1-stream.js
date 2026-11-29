@@ -281,6 +281,9 @@
   const SHADOW_READ = [
     // .interactive-example = "시도해 보기" 가 가져다 쓰는 숨은 원본 코드 칸(화면엔 안 그려짐, 브라우저 실측) → 안 읽음.
     { host: /(^|\.)developer\.mozilla\.org$/, sel: 'mdn-code-example:not(.interactive-example)', name: 'MDN 코드 칸' },
+    // Claude(#86, 11-30 서현 "AI 가 보내주는 코드가 본문에 안 걸림"): 답 속 코드 칸 = <diffs-container> 의 shadow 안 <pre>
+    //   (저장본: 칸 4개, 안은 PRE · CODE · DIV · SPAN 뿐 — 줄 번호 · 단추 없음). 복사 단추는 shadow 밖이라 그대로 빠진다.
+    { host: /^claude\.ai$/, sel: 'diffs-container', name: 'Claude 코드 칸' },
   ];
   let shadowHosts = [];      // 마지막으로 커밋한 스트림에서 안을 읽은 칸들 (3-hittest 커서 · 오버레이)
   const shadowRule = () => SHADOW_READ.find(r => r.host.test(location.hostname)) || null;
