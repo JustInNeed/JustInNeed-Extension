@@ -163,6 +163,11 @@ const NO_RECORD_SITES = [
   //   다른 시스템도 글 모양이 아니면 막힘 — 클래스넷은 서현이 서버 제외 목록에도 넣을 것).
   { url: 'hongik.ac.kr', why: 'home', path: '^$|^(/[a-z0-9]+)?/index\\.do$|^/(kr|en)$|^/www[a-z0-9]+$' },
   { url: 'hongik.ac.kr', why: 'list', article: '[?&]mode=view(&|$)' },
+  // 뤼튼 · Perplexity(#86, 11-30 서현 "ChatGPT · Claude 와 같은 방식으로"): 대화 화면만 기록, 나머지 list.
+  //   뤼튼 대화 = /c/<id>(서현 저장본). Perplexity 대화 = /session/<id>(서현 저장본) · /search/<글> · 공개 글 /page/<글>(예상).
+  //   첫 화면(/)은 모든 사이트 home 규칙.
+  { url: 'wrtn.ai', why: 'list', exactHost: true, path: '.', article: '^/c/[^/?]+' },
+  { url: 'perplexity.ai', why: 'list', exactHost: true, path: '.', article: '^/(session|search|page)/[^/?]+' },
   // 정부24(11-27 서현 "목록은 빼고 본문만 · 메뉴가 많아 규칙이 일일이 다르면 불편"): 상세 화면 주소 모양 하나로 가른다
   //   (앱 브라우저 확인). 하위 도메인 X — *.gov.kr 다른 기관 사이트는 안 건다.
   //   plus.gov.kr(새 정부24): 상세 = 경로 마지막 칸이 …dtl — 서비스 상세 /search/searchdtl?srvcId= · 공지 /portal/ntcmttr/ntcmttrdtl?pstSn= ·

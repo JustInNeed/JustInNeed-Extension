@@ -208,7 +208,15 @@
     'article div.linkNews, p.imgsell, [id^="adpnut_"], .article_body > .article_ad, .article_body > .article_ad2, ' +
     '[data-section-log="콘텐츠 QR 배너"], [data-rail-chat-transcript] .sr-only, [data-rail-chat-transcript] .katex-mathml semantics > :not(annotation), ' +
     '[data-testid="transcript-sizer"] .sr-only, [data-testid="transcript-sizer"] [data-testid$="message-actions"], ' +
-    '[data-testid="transcript-sizer"] [data-testid="file-thumbnail"], chat-window #chat-history .cdk-visually-hidden';
+    '[data-testid="transcript-sizer"] [data-testid="file-thumbnail"], chat-window #chat-history .cdk-visually-hidden, ' +
+    '._assistant-message [class*="AssistantMessageDefaultLayout_supporter"], div:has(> ._assistant-message) p[color="text_tertiary"], ' +
+    'div:has(> ._assistant-message) p[color="text_secondary"], [data-pplx-citation], .group\\/user-bubble span.select-none, ' +
+    'main a[href*="perplexity.ai/session/"]:has(> div), main a[href^="/session/"]:has(> div)';
+  // 뤼튼(#86, 11-30 서현 저장본): div:has(> ._assistant-message) = 대화 칸(SITE_ROOTS 뤼튼 루트). …supporter = 답마다 붙는 이름 "뤼튼"
+  //   (두 벌), p[color="text_tertiary"] = 질문 · 답 시간("오전 1:38"), p[color="text_secondary"] = 날짜 줄("2026년 11월 30일") · 이름.
+  // Perplexity(#86): [data-pplx-citation] = 답 속 출처 칩("perplexity+1" · "help.openai" — 사이트 이름 · 개수라 글 사이에 끼었다).
+  //   .group/user-bubble span.select-none = 질문 옆 시간(마우스를 올려야 보임). main a[href*=…/session/]:has(> div) = 맨 위
+  //   "다음에서 이어짐" 카드(앞 대화로 가는 링크 + 앞 대화 첫 질문 — 이 대화 첫 질문과 겹쳐 두 번 나왔다).
   // Gemini(#86): chat-window #chat-history = 대화 칸(SITE_ROOTS Gemini 루트). 안의 .cdk-visually-hidden = 스크린리더 전용 제목
   //   ("말씀하신 내용" · "Gemini의 응답") — 화면엔 안 보이는데 질문 유닛 앞에 붙었다(저장본 jsdom).
   // Claude(#86): [data-testid="transcript-sizer"] = 대화 칸(SITE_ROOTS Claude 루트). 안의 .sr-only = 스크린리더 전용 제목
@@ -271,6 +279,8 @@
     // Claude(#86, 11-30 서현 "클로드도 그러니?"): 긴 질문은 접힌다(접는 칸 max-h-[var(--user-message-fold,300px)] · overflow-hidden,
     //   저장본엔 접힌 질문이 없어 접힌 모양은 예상). 같은 이유로 질문 말풍선(.group/bubble, 질문마다 하나 — 저장본 5개 · 답 안엔 없음)으로 자른다.
     { host: /^claude\.ai$/, sel: '[data-testid="transcript-sizer"] .group\\/bubble', name: 'Claude 접힌 긴 질문' },
+    // Perplexity(#86): 긴 질문은 144px 에서 접힌다(max-h-[144px] overflow-hidden, 저장본). 질문 말풍선으로 자른다.
+    { host: /(^|\.)perplexity\.ai$/, sel: '.group\\/user-bubble', name: 'Perplexity 접힌 긴 질문' },
   ];
   // 노드를 자르는 칸 (그 사이트에 지정이 없거나 칸 밖이면 null)
   function visClipOf(node) {
@@ -430,7 +440,11 @@
     // 홍익대(#86, 11-30 서현 "공지사항 게시판 — 목록은 빼고 본문만 제대로"): 학교 · 학과 사이트 게시판 글 화면(?mode=view&articleNo=)이
     //   폴백으로 페이지 전체(div.wrap — 메뉴 · 이전글 · 다음글 포함)를 골랐다(jsdom, 학과 공지 · 학교 뉴스). 글 칸 = .bn-view-common 안
     //   .b-main-box (제목 · 작성자 · 날짜 · 본문, 이전글 · 다음글 칸 .b-pager-box 는 밖). judge = 공유 단추 줄 등은 판정으로 noise.
-    { host: /(^|\.)hongik\.ac\.kr$/, sel: '.bn-view-common .b-main-box', judge: true }];
+    { host: /(^|\.)hongik\.ac\.kr$/, sel: '.bn-view-common .b-main-box', judge: true },
+    // 뤼튼(#86, 11-30 서현 저장본): 폴백이 페이지 전체(div#__next — 위 메뉴 "홈 · 도구 · 혜택" · 로그인 단추 · 입력칸)를 골랐다.
+    //   대화 칸 = 답(._assistant-message)들의 부모 — 질문 · 답 · 날짜 줄이 차례로 든 칸. 판정 없음(루트 전체 = 본문).
+    //   (Perplexity 는 <main> 이 대화 칸이라 지정 없이 맞게 잡힌다 — 저장본 jsdom.)
+    { host: /(^|\.)wrtn\.ai$/, sel: 'div:has(> ._assistant-message)' }];
   const NOTION_BLOCK = '[data-block-id]';
   let useWalls = false;                 // 지금 루트의 벽 블록 선택자 | false (findContentRoot 가 정함)
 
