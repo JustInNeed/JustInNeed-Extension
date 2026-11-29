@@ -265,6 +265,12 @@
     //   접힌 뒷부분(코드 블록 · 문단)이 말풍선 아래 답변 자리로 이어져 vis 에 겹쳤다. 짧은 질문엔 이 style 이 없어(저장본 4개) 안 걸림.
     //   펼치면 칸이 커져 그대로 나온다(예상). 글 자체(스트림 · 유닛)는 그대로 — 접힌 질문도 기록됨.
     { host: /(^|\.)chatgpt\.com$/, sel: '.bg-user-message .overflow-hidden[style*="max-height"]', name: 'ChatGPT 접힌 긴 질문' },
+    // Gemini(#86, 11-30 서현 "대화창이 길어지면 접는데 접힌 글자까지 vis 에"): 긴 질문은 4줄만 보이고 접힌다(.query-text.collapsed ·
+    //   "펼치기" 단추, 저장본). 접힌 칸 대신 바깥 말풍선으로 자른다 — 어느 안쪽 칸이 자르든 보이는 글은 말풍선 안이라, 펼쳤을 때도 그대로 다 나온다.
+    { host: /^gemini\.google\.com$/, sel: 'user-query .user-query-bubble-with-background', name: 'Gemini 접힌 긴 질문' },
+    // Claude(#86, 11-30 서현 "클로드도 그러니?"): 긴 질문은 접힌다(접는 칸 max-h-[var(--user-message-fold,300px)] · overflow-hidden,
+    //   저장본엔 접힌 질문이 없어 접힌 모양은 예상). 같은 이유로 질문 말풍선(.group/bubble, 질문마다 하나 — 저장본 5개 · 답 안엔 없음)으로 자른다.
+    { host: /^claude\.ai$/, sel: '[data-testid="transcript-sizer"] .group\\/bubble', name: 'Claude 접힌 긴 질문' },
   ];
   // 노드를 자르는 칸 (그 사이트에 지정이 없거나 칸 밖이면 null)
   function visClipOf(node) {
