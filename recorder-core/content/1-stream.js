@@ -426,7 +426,11 @@
     { host: /^claude\.ai$/, sel: '[data-testid="transcript-sizer"]' },
     // Gemini(#86, 11-30 서현 "본문이 잘 나올 때도 있고 아닐 때도"): 판정이 왼쪽 메뉴(노트북 · 대화 목록)까지 든 <main> 을 고르기도 했다.
     //   대화 칸 = chat-window 안 #chat-history (질문 user-query · 답 model-response 전부, 서현 저장본). 판정 없음(루트 전체 = 본문).
-    { host: /^gemini\.google\.com$/, sel: 'chat-window #chat-history' }];
+    { host: /^gemini\.google\.com$/, sel: 'chat-window #chat-history' },
+    // 홍익대(#86, 11-30 서현 "공지사항 게시판 — 목록은 빼고 본문만 제대로"): 학교 · 학과 사이트 게시판 글 화면(?mode=view&articleNo=)이
+    //   폴백으로 페이지 전체(div.wrap — 메뉴 · 이전글 · 다음글 포함)를 골랐다(jsdom, 학과 공지 · 학교 뉴스). 글 칸 = .bn-view-common 안
+    //   .b-main-box (제목 · 작성자 · 날짜 · 본문, 이전글 · 다음글 칸 .b-pager-box 는 밖). judge = 공유 단추 줄 등은 판정으로 noise.
+    { host: /(^|\.)hongik\.ac\.kr$/, sel: '.bn-view-common .b-main-box', judge: true }];
   const NOTION_BLOCK = '[data-block-id]';
   let useWalls = false;                 // 지금 루트의 벽 블록 선택자 | false (findContentRoot 가 정함)
 

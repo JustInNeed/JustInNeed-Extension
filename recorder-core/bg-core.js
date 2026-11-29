@@ -157,6 +157,12 @@ const NO_RECORD_SITES = [
   //   /app 은 서현 저장본 주소, /notebook/<id> 는 서현이 준 주소. /u/<n> · /share · /gem 모양은 예상(앱 브라우저는 로그인 안 됨).
   { url: 'gemini.google.com', why: 'home', exactHost: true, path: '^(/u/\\d+)?(/app)?$' },
   { url: 'gemini.google.com', why: 'list', exactHost: true, article: '^(/u/\\d+)?/(app|notebook|share)/[^/?]+|^(/u/\\d+)?/gem/[^/?]+/[^/?]+' },
+  // 홍익대(hongik.ac.kr, 11-30 서현 "공지사항 게시판 목록은 빼고 본문만 · 첫 화면도 제외"): 학교 · 학과 사이트가 같은 게시판
+  //   (글 = …do?mode=view&articleNo=<번호>, 목록 = mode=list, 앱 브라우저로 학과 공지 · 학교 뉴스 링크 확인). 첫 화면 = / · /kr · /kr/index.do ·
+  //   학과 /wwwce · /wwwce/index.do. 그 밖(학과 소개 0101.do 같은 메뉴 화면 · 목록)은 list. 하위 도메인 전부(학과 www<과> · 클래스넷 cn 등
+  //   다른 시스템도 글 모양이 아니면 막힘 — 클래스넷은 서현이 서버 제외 목록에도 넣을 것).
+  { url: 'hongik.ac.kr', why: 'home', path: '^$|^(/[a-z0-9]+)?/index\\.do$|^/(kr|en)$|^/www[a-z0-9]+$' },
+  { url: 'hongik.ac.kr', why: 'list', article: '[?&]mode=view(&|$)' },
   // 정부24(11-27 서현 "목록은 빼고 본문만 · 메뉴가 많아 규칙이 일일이 다르면 불편"): 상세 화면 주소 모양 하나로 가른다
   //   (앱 브라우저 확인). 하위 도메인 X — *.gov.kr 다른 기관 사이트는 안 건다.
   //   plus.gov.kr(새 정부24): 상세 = 경로 마지막 칸이 …dtl — 서비스 상세 /search/searchdtl?srvcId= · 공지 /portal/ntcmttr/ntcmttrdtl?pstSn= ·
