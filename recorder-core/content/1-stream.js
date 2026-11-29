@@ -159,6 +159,16 @@
   //   넣으면 노션류 사이트가 통째로 빠진다.
   const WIDGET_ROLES = new Set(['searchbox', 'combobox', 'spinbutton']);
 
+  // aria-hidden 인데 화면에 보이는 본문 칸 (#86) — 사이트가 스크린리더용 사본을 따로 두고 화면 칸을 aria-hidden 으로 감춘 곳.
+  //   Claude Code(claude.ai/code/…): 답 · 도구 실행 칸 [data-transcript-engine-root] 이 전부 aria-hidden="true" 라 대화가 통째로 빠져
+  //   유닛 0개였다(서현 저장본, jsdom: 11칸 중 11칸). 내 질문 줄 [data-testid="transcript-row"] 도 aria-hidden(읽기용 사본은 .sr-only
+  //   "입력 내용: …" — AD_WIDGETS 에서 뺌). 그 사이트 · 그 칸만 aria-hidden 을 보지 않는다. 안쪽의 다른 aria-hidden 은 그대로 뺀다.
+  const ARIA_SHOWN = [{ host: /^claude\.ai$/, sel: '[data-transcript-engine-root], [data-testid="transcript-row"]' }];
+  function ariaShown(el) {
+    const r = ARIA_SHOWN.find(x => x.host.test(location.hostname));
+    return !!(r && el.matches && el.matches(r.sel));
+  }
+
   function isExcluded(el) {
     if (!el || el.nodeType !== 1) return false;
     if (el.getAttribute) {
@@ -196,7 +206,12 @@
     '.cite-accessibility-label, sc-shared-material-rich-tooltip, .hidden2, [id^="ps-video-slot-"], ' +
     'div:has(> a[href="/RecentChanges"]):has(a[href^="/w/"]), ul:has(> li > a[href^="/Go?q="]), ' +
     'article div.linkNews, p.imgsell, [id^="adpnut_"], .article_body > .article_ad, .article_body > .article_ad2, ' +
-    '[data-section-log="콘텐츠 QR 배너"], [data-rail-chat-transcript] .sr-only, [data-rail-chat-transcript] .katex-mathml semantics > :not(annotation)';
+    '[data-section-log="콘텐츠 QR 배너"], [data-rail-chat-transcript] .sr-only, [data-rail-chat-transcript] .katex-mathml semantics > :not(annotation), ' +
+    '[data-testid="transcript-sizer"] .sr-only, [data-testid="transcript-sizer"] [data-testid$="message-actions"], ' +
+    '[data-testid="transcript-sizer"] [data-testid="file-thumbnail"]';
+  // Claude(#86): [data-testid="transcript-sizer"] = 대화 칸(SITE_ROOTS Claude 루트). 안의 .sr-only = 스크린리더 전용 제목
+  //   ("입력 내용: …" · "Claude 응답: …" — 메시지 글을 한 번 더 담아 두 벌이 됐다) · "로딩 중...".
+  //   …message-actions = 질문 · 답 아래 단추 줄의 날짜("그저께"). file-thumbnail = 첨부 파일 칸(파일 이름 "스크린샷 ….png"). 저장본 jsdom.
   // ChatGPT(#86): [data-rail-chat-transcript] .sr-only = 대화 칸(SITE_ROOTS ChatGPT 루트) 안 스크린리더 전용 글 — 턴마다 제목
   //   h4.sr-only("내가 한 말: 나" · "ChatGPT 답변: ChatGPT")와 "이전 메시지 불러오는 중…". 화면엔 안 그려지는데 대화 유닛 글이 됐다(저장본 jsdom).
   //   [data-rail-chat-transcript] .katex-mathml semantics > :not(annotation) = 수식(KaTeX)의 숨은 읽기용 평문 수식. 화면 수식 칸(.katex-html)은
@@ -285,7 +300,7 @@
     if (SKIP_TAGS.has(el.tagName)) return NodeFilter.FILTER_REJECT;
     if (el.id === CFG.PANEL_ID) return NodeFilter.FILTER_REJECT;
     if (el.matches && el.matches(AD_WIDGETS)) return NodeFilter.FILTER_REJECT;   // #51 · #53
-    if (el.getAttribute && el.getAttribute('aria-hidden') === 'true')
+    if (el.getAttribute && el.getAttribute('aria-hidden') === 'true' && !ariaShown(el))
       return NodeFilter.FILTER_REJECT;
     if (isExcluded(el)) return NodeFilter.FILTER_REJECT;   // [0-5]
     return NodeFilter.FILTER_SKIP;
@@ -393,7 +408,11 @@
     //   [data-rail-chat-transcript="true"] 를 루트로 — 질문 · 답 전부, 왼쪽 목록 · 입력칸 · 제목 줄은 밖. 판정 없음(루트 전체 = 본문).
     //   칸 안 스크린리더 전용 글("내가 한 말:" · "ChatGPT 답변:" · "이전 메시지 불러오는 중…")은 AD_WIDGETS 에서 뺀다.
     //   한계: 긴 대화는 위로 스크롤할 때 앞 메시지를 불러와 붙인다 — 그때 재스캔(예상).
-    { host: /(^|\.)chatgpt\.com$/, sel: '[data-app-shell-active-page="true"] [data-rail-chat-transcript="true"]' }];
+    { host: /(^|\.)chatgpt\.com$/, sel: '[data-app-shell-active-page="true"] [data-rail-chat-transcript="true"]' },
+    // Claude(#86, 11-29 서현 "내 말이랑 AI 말 전체 대화가 하나의 본문처럼"): 판정이 답 하나(div.flex)를 골라 내 질문은 noise 였다.
+    //   채팅(claude.ai/chat/…) · Claude Code(claude.ai/code/…) 둘 다 대화 칸이 [data-testid="transcript-sizer"] —
+    //   질문 · 답 전부, 왼쪽 목록 · 입력칸 · 안내 문구는 밖(서현 저장본 3개, jsdom). 판정 없음(루트 전체 = 본문).
+    { host: /^claude\.ai$/, sel: '[data-testid="transcript-sizer"]' }];
   const NOTION_BLOCK = '[data-block-id]';
   let useWalls = false;                 // 지금 루트의 벽 블록 선택자 | false (findContentRoot 가 정함)
 

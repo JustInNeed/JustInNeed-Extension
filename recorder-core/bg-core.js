@@ -147,9 +147,10 @@ const NO_RECORD_SITES = [
   //   (대화 목록 /recents · 프로젝트 /projects · /project/<id> · 설정 등 — 정부24 · 디스코드와 같은 "문서만" 원칙).
   //   주소 모양은 예상(앱 브라우저는 로그인 안 됨): 대화 /chat/<uuid> · 공유 /share/<uuid> · 아티팩트 /artifact/… · /public/artifacts/….
   //   로그인 화면(/login)은 위 login 줄이 먼저.
+  //   Claude Code 대화 /code/session_<id> 도 기록(11-29 서현 "목록 화면으로 간주하고 빼더라" — 저장본 주소로 확인). /code 자체는 목록.
   { url: 'claude.ai', why: 'home', exact: true },
   { url: 'claude.ai/new', why: 'home', exact: true },
-  { url: 'claude.ai', why: 'list', exactHost: true, article: '^/(chat|share|artifact)/[^/?]+|^/public/artifacts/[^/?]+' },
+  { url: 'claude.ai', why: 'list', exactHost: true, article: '^/(chat|share|artifact)/[^/?]+|^/public/artifacts/[^/?]+|^/code/session_[^/?]+' },
   // 정부24(11-27 서현 "목록은 빼고 본문만 · 메뉴가 많아 규칙이 일일이 다르면 불편"): 상세 화면 주소 모양 하나로 가른다
   //   (앱 브라우저 확인). 하위 도메인 X — *.gov.kr 다른 기관 사이트는 안 건다.
   //   plus.gov.kr(새 정부24): 상세 = 경로 마지막 칸이 …dtl — 서비스 상세 /search/searchdtl?srvcId= · 공지 /portal/ntcmttr/ntcmttrdtl?pstSn= ·
