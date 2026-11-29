@@ -208,7 +208,9 @@
     'article div.linkNews, p.imgsell, [id^="adpnut_"], .article_body > .article_ad, .article_body > .article_ad2, ' +
     '[data-section-log="콘텐츠 QR 배너"], [data-rail-chat-transcript] .sr-only, [data-rail-chat-transcript] .katex-mathml semantics > :not(annotation), ' +
     '[data-testid="transcript-sizer"] .sr-only, [data-testid="transcript-sizer"] [data-testid$="message-actions"], ' +
-    '[data-testid="transcript-sizer"] [data-testid="file-thumbnail"]';
+    '[data-testid="transcript-sizer"] [data-testid="file-thumbnail"], chat-window #chat-history .cdk-visually-hidden';
+  // Gemini(#86): chat-window #chat-history = 대화 칸(SITE_ROOTS Gemini 루트). 안의 .cdk-visually-hidden = 스크린리더 전용 제목
+  //   ("말씀하신 내용" · "Gemini의 응답") — 화면엔 안 보이는데 질문 유닛 앞에 붙었다(저장본 jsdom).
   // Claude(#86): [data-testid="transcript-sizer"] = 대화 칸(SITE_ROOTS Claude 루트). 안의 .sr-only = 스크린리더 전용 제목
   //   ("입력 내용: …" · "Claude 응답: …" — 메시지 글을 한 번 더 담아 두 벌이 됐다) · "로딩 중...".
   //   …message-actions = 질문 · 답 아래 단추 줄의 날짜("그저께"). file-thumbnail = 첨부 파일 칸(파일 이름 "스크린샷 ….png"). 저장본 jsdom.
@@ -415,7 +417,10 @@
     // Claude(#86, 11-29 서현 "내 말이랑 AI 말 전체 대화가 하나의 본문처럼"): 판정이 답 하나(div.flex)를 골라 내 질문은 noise 였다.
     //   채팅(claude.ai/chat/…) · Claude Code(claude.ai/code/…) 둘 다 대화 칸이 [data-testid="transcript-sizer"] —
     //   질문 · 답 전부, 왼쪽 목록 · 입력칸 · 안내 문구는 밖(서현 저장본 3개, jsdom). 판정 없음(루트 전체 = 본문).
-    { host: /^claude\.ai$/, sel: '[data-testid="transcript-sizer"]' }];
+    { host: /^claude\.ai$/, sel: '[data-testid="transcript-sizer"]' },
+    // Gemini(#86, 11-30 서현 "본문이 잘 나올 때도 있고 아닐 때도"): 판정이 왼쪽 메뉴(노트북 · 대화 목록)까지 든 <main> 을 고르기도 했다.
+    //   대화 칸 = chat-window 안 #chat-history (질문 user-query · 답 model-response 전부, 서현 저장본). 판정 없음(루트 전체 = 본문).
+    { host: /^gemini\.google\.com$/, sel: 'chat-window #chat-history' }];
   const NOTION_BLOCK = '[data-block-id]';
   let useWalls = false;                 // 지금 루트의 벽 블록 선택자 | false (findContentRoot 가 정함)
 

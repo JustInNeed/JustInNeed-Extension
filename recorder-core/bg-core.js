@@ -151,6 +151,12 @@ const NO_RECORD_SITES = [
   { url: 'claude.ai', why: 'home', exact: true },
   { url: 'claude.ai/new', why: 'home', exact: true },
   { url: 'claude.ai', why: 'list', exactHost: true, article: '^/(chat|share|artifact)/[^/?]+|^/public/artifacts/[^/?]+|^/code/session_[^/?]+' },
+  // Gemini(gemini.google.com, 11-30 서현 "첫 채팅이어도 첫 화면으로 안 잡힘"): 새 채팅 화면이 /app(계정 바꾸면 /u/<n>/app)이라
+  //   첫 화면 규칙에 안 걸렸다 → home. 기록 = 대화 /app/<id> · 노트북 /notebook/<id>(11-30 서현 "채팅이랑 다를 거 없는데 분류만 따로
+  //   — 클로드 프로젝트 폴더처럼" → 기록) · 공유 /share/<id> · 젬 대화 /gem/<젬>/<id>. 나머지(설정 · 젬 목록 · 라이브러리 등) list.
+  //   /app 은 서현 저장본 주소, /notebook/<id> 는 서현이 준 주소. /u/<n> · /share · /gem 모양은 예상(앱 브라우저는 로그인 안 됨).
+  { url: 'gemini.google.com', why: 'home', exactHost: true, path: '^(/u/\\d+)?(/app)?$' },
+  { url: 'gemini.google.com', why: 'list', exactHost: true, article: '^(/u/\\d+)?/(app|notebook|share)/[^/?]+|^(/u/\\d+)?/gem/[^/?]+/[^/?]+' },
   // 정부24(11-27 서현 "목록은 빼고 본문만 · 메뉴가 많아 규칙이 일일이 다르면 불편"): 상세 화면 주소 모양 하나로 가른다
   //   (앱 브라우저 확인). 하위 도메인 X — *.gov.kr 다른 기관 사이트는 안 건다.
   //   plus.gov.kr(새 정부24): 상세 = 경로 마지막 칸이 …dtl — 서비스 상세 /search/searchdtl?srvcId= · 공지 /portal/ntcmttr/ntcmttrdtl?pstSn= ·
