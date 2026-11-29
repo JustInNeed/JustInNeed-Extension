@@ -211,12 +211,13 @@
     '[data-testid="transcript-sizer"] [data-testid="file-thumbnail"], chat-window #chat-history .cdk-visually-hidden, ' +
     '._assistant-message [class*="AssistantMessageDefaultLayout_supporter"], div:has(> ._assistant-message) p[color="text_tertiary"], ' +
     'div:has(> ._assistant-message) p[color="text_secondary"], [data-pplx-citation], .group\\/user-bubble span.select-none, ' +
-    'main a[href*="perplexity.ai/session/"]:has(> div), main a[href^="/session/"]:has(> div)';
+    'main a[href*="/session/"]:has(> div.ring-soft)';
   // 뤼튼(#86, 11-30 서현 저장본): div:has(> ._assistant-message) = 대화 칸(SITE_ROOTS 뤼튼 루트). …supporter = 답마다 붙는 이름 "뤼튼"
   //   (두 벌), p[color="text_tertiary"] = 질문 · 답 시간("오전 1:38"), p[color="text_secondary"] = 날짜 줄("2026년 11월 30일") · 이름.
   // Perplexity(#86): [data-pplx-citation] = 답 속 출처 칩("perplexity+1" · "help.openai" — 사이트 이름 · 개수라 글 사이에 끼었다).
-  //   .group/user-bubble span.select-none = 질문 옆 시간(마우스를 올려야 보임). main a[href*=…/session/]:has(> div) = 맨 위
-  //   "다음에서 이어짐" 카드(앞 대화로 가는 링크 + 앞 대화 첫 질문 — 이 대화 첫 질문과 겹쳐 두 번 나왔다).
+  //   .group/user-bubble span.select-none = 질문 옆 시간(마우스를 올려야 보임). main a[href*="/session/"]:has(> div.ring-soft) = 맨 위
+  //   "다음에서 이어짐" 카드(앞 대화로 가는 링크 + 앞 대화 첫 질문 — 이 대화 첫 질문과 겹쳐 두 번 나왔다). 전역 선택자라
+  //   카드 테두리 이름(ring-soft)까지 맞아야 뺀다 — 다른 사이트 /session/ 링크 카드는 안 건드림(검토 11-30).
   // Gemini(#86): chat-window #chat-history = 대화 칸(SITE_ROOTS Gemini 루트). 안의 .cdk-visually-hidden = 스크린리더 전용 제목
   //   ("말씀하신 내용" · "Gemini의 응답") — 화면엔 안 보이는데 질문 유닛 앞에 붙었다(저장본 jsdom).
   // Claude(#86): [data-testid="transcript-sizer"] = 대화 칸(SITE_ROOTS Claude 루트). 안의 .sr-only = 스크린리더 전용 제목

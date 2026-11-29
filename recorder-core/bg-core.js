@@ -137,7 +137,7 @@ const NO_RECORD_SITES = [
   // 디스코드(11-27 서현 "문서 화면 말고는 막기"): 대화 화면(/channels · /app)은 chat, 그 밖의 discord.com 은 문서 모양이 아니면 list
   //   (/servers 서버 찾기 · 서버 소개 · 제품 소개 · 블로그 목록 /blog · /category/…). 문서 = 블로그 글 /blog/<글> · 안전 센터 글
   //   /safety/<번호-글> · 개발 문서 /developers/docs/… · 약관 /terms · /privacy · /guidelines(11-27 앱 브라우저로 링크 모양 확인).
-  //   로그인 · 가입은 위 login 줄, 첫 화면은 아래 home 줄이 먼저.
+  //   로그인 · 가입은 위 login 줄이 먼저. 첫 화면(/)은 이 list 줄에 걸린다(막히는 건 같고 이름표만 "글 목록 화면", 검토 11-30).
   { url: 'discord.com/channels', why: 'chat' },
   { url: 'discord.com/app', why: 'chat' },
   { url: 'discord.com', why: 'list', exactHost: true, article: '^/(blog|safety)/[^/?]+|^/developers/docs/.+|^/(terms|privacy|guidelines)/?(\\?|$)' },
@@ -222,10 +222,10 @@ const NO_RECORD_SITES = [
   { url: 'segye.com', why: 'list', exactHost: true, article: '^/newsView/\\d+' },   // 세계일보
   { url: 'seoul.co.kr', why: 'list', exactHost: true, article: '/20\\d\\d/\\d\\d/\\d\\d/\\d+|newsView\\.php' },   // 서울신문(옛 newsView.php?id=)
   { url: 'yna.co.kr', why: 'list', exactHost: true, article: '^/view/|^/channel/articles\\?vid=' },   // 연합뉴스 /view/AKR… (유튜브 본문 /channel/articles?vid= 도 글 본문 있음, 11-27)
-  { url: 'news1.kr', why: 'list', exactHost: true, article: '/\\d{6,}($|\\?)|^/videos/\\d+' },   // 뉴스1 /<칸>/<칸>/<번호> · 영상 /videos/<번호>(글 본문 있음, 11-27)
+  { url: 'news1.kr', why: 'list', exactHost: true, article: '/\\d{6,}/?($|\\?)|^/videos/\\d+' },   // 뉴스1 /<칸>/<칸>/<번호> · 영상 /videos/<번호>(글 본문 있음, 11-27)
   { url: 'newsis.com', why: 'list', exactHost: true, article: '^/view/|graview/?\\?id=' },   // 뉴시스 (포토 /photo/graview/?id= 도 사진 설명 글 있음, 11-27)
   { url: 'mobile.newsis.com', why: 'list', exactHost: true, article: '^/view/' },   // 뉴시스 모바일(예상: PC 와 같은 모양)
-  { url: 'mk.co.kr', why: 'list', exactHost: true, article: '/\\d{7,}($|\\?)' },   // 매일경제 /news/<칸>/<번호>
+  { url: 'mk.co.kr', why: 'list', exactHost: true, article: '/\\d{7,}/?($|\\?)' },   // 매일경제 /news/<칸>/<번호>
   { url: 'hankyung.com', why: 'list', exactHost: true, article: '/article/\\d{8,}' },   // 한국경제 /article/<번호>
   { url: 'mt.co.kr', why: 'list', exactHost: true, article: '/20\\d\\d/\\d\\d/\\d\\d/\\d{10,}|mtview\\.php' },   // 머니투데이(옛 mtview.php?no=)
   { url: 'sedaily.com', why: 'list', exactHost: true, article: '^/article/\\d+|NewsView|^/vod/(short/)?\\d+' },   // 서울경제(옛 NewsView · 영상 /vod/ — 글 본문 있음, 11-27)
