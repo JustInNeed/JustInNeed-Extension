@@ -195,6 +195,10 @@ const NO_RECORD_SITES = [
   { url: 'msearch.shopping.naver.com', why: 'search' },   // 그 모바일
   { url: 'section.blog.naver.com/Search', why: 'search' },          // 블로그 홈 검색(Search/Post.naver?keyword=…)
   { url: 'section.cafe.naver.com/ca-fe/home/search', why: 'search' },  // 카페 홈 검색
+  { url: 'velog.io/search', why: 'search', exactHost: true },     // velog 검색(11-30 서현 실측: 내리면 결과가 계속 붙음)
+  // velog 나머지 = 글 목록(홈 · 트렌딩 · 최신 · 피드 · 태그 · 내 정보 목록 · 글쓴이 글 목록 · 시리즈). 글 = /@글쓴이/<글 주소>.
+  //   /@글쓴이/posts · /series/… · /about 은 목록 · 소개 화면이라 글 모양에서 뺀다. 주소 모양 = 예상(서현 실측 전).
+  { url: 'velog.io', why: 'list', exactHost: true, article: '^/@[^/]+/(?!(posts|series|about)(/|$))[^/?]+' },
   { url: 'google.com', why: 'home', exact: true },
   { url: 'google.co.kr', why: 'home', exact: true },
   { url: 'google.com/webhp', why: 'home', exact: true },
