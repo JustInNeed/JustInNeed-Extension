@@ -196,6 +196,10 @@ const NO_RECORD_SITES = [
   { url: 'section.blog.naver.com/Search', why: 'search' },          // 블로그 홈 검색(Search/Post.naver?keyword=…)
   { url: 'section.cafe.naver.com/ca-fe/home/search', why: 'search' },  // 카페 홈 검색
   { url: 'tistory.com', why: 'search', path: '^/search(/|$)' },   // 티스토리 검색(11-30 서현): www.tistory.com/search?keyword= · 각 블로그 안 검색 /search/<말>. 글 = /entry/… · /<번호>
+  // 티스토리 본사 화면(www.tistory.com) = 글이 없는 곳(11-30 서현: 홈 /?category= · 피드 /feed · 스킨 /userskin). 글은 각 블로그
+  //   하위 도메인(블로그이름.tistory.com)에만 있어 이 줄에 안 걸림. 로그인 /auth 는 위 login 줄 · 검색은 바로 위 search 줄이 먼저 걸림.
+  //   홈 /?category= 가 일반 첫 화면 규칙에 안 걸린 이유: ?쿼리가 붙은 첫 화면은 글일 수 있어(워드프레스 /?p=123) 일부러 안 거는 규칙.
+  { url: 'tistory.com', why: 'list', exactHost: true },
   { url: 'velog.io/search', why: 'search', exactHost: true },     // velog 검색(11-30 서현 실측: 내리면 결과가 계속 붙음)
   // velog 나머지 = 글 목록(홈 · 트렌딩 · 최신 · 피드 · 태그 · 내 정보 목록 · 글쓴이 글 목록 · 시리즈). 글 = /@글쓴이/<글 주소>.
   //   /@글쓴이/posts · /series/… · /about 은 목록 · 소개 화면이라 글 모양에서 뺀다. 주소 모양 = 예상(서현 실측 전).
