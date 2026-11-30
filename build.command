@@ -10,6 +10,7 @@
 #                                              localhost(BE 8080 · 웹 3000)로 바꾼 build/service-dev/. 더블클릭에도 같이 만든다(#36, 11-03 서현).
 #                                              확장 ID 가 같아서 service 와 동시에 켤 수 없다 — 하나만 로드할 것
 #             bash build.command zip          → 팀 배포 zip (#67). 아래 "배포 zip" 참고
+#             bash build.command store        → 크롬 웹 스토어 zip (#90). 아래 "스토어 zip" 참고
 #
 # 개발 빌드 표시 (#67, 11-09 서현 — build/ 폴더와 zip 을 푼 폴더가 크롬 카드에서 똑같이 보여 분간이 안 됨):
 #   build/<버전>/manifest.json 에 version_name = "<버전> · 개발 <브랜치> <커밋>[+수정] <MM-DD HH:MM>" 을 넣는다.
@@ -18,6 +19,12 @@
 # 배포 zip (#67): main · 커밋 안 한 변경 없음 · origin/main 과 같음을 확인하고(아니면 멈춤), data-collect · data-collect-multi · service 를
 #   version_name 없이 합쳐 build/release/justinneed-<버전>-<숫자>-<MMDD>-<커밋>.zip 을 만든 뒤 zip 안을 검사한다.
 #   검사 하나라도 실패면 그 zip 을 지우고 실패로 끝난다(크롬에 올려 보지 않아도 되게 — 결과 줄만 보면 됨).
+#   실사용(service)은 1.0.0 부터 수집 버전과 번호를 따로 매긴다(#90 — 스토어 배포, 옛 data-collect 0.3.1 은 얼려 둠).
+# 스토어 zip (#90): bash build.command store → 실사용(service)만, 크롬 웹 스토어에 올리는 zip.
+#   팀 zip 과 다른 점 = manifest `key` 를 뺀다(스토어는 key 가 있으면 안 받고 ID 를 스토어가 정함, 예상 — 첫 업로드 때 확인).
+#   main · 변경 없음 · origin/main 과 같음이면 제출용 build/store/justinneed-service-store-<숫자>-<MMDD>-<커밋>.zip,
+#   아니면(브랜치 · 변경 있음) 이름에 -draft 가 붙은 zip 을 만들고 "제출용 아님" 을 띄운다 — 첫 업로드로 스토어 ID 만 받을 때용.
+#   zip 안 검사는 팀 zip 과 같은 식(실패면 zip 을 지움).
 cd "$(dirname "$0")" || exit 1
 CORE=recorder-core
 DEV_API='http://localhost:8080'
@@ -120,11 +127,86 @@ for z in sys.argv[1:]:
         check('const API_BASE = PROD_API;' in auth and 'const WEB_BASE = PROD_WEB;' in auth, 'bg-auth 운영 주소(시험 서버 아님)')
     else:
         check('key' not in m, 'key 없음 (데이터 수집 버전은 원래 없음)')
-check(len(set(vers)) == 1, f"data-collect · service 번호 같음: {vers}")
+print(f"  · 번호 data-collect · service: {vers} (#90 부터 따로 매김)")
 sys.exit(0 if ok else 1)
 PY2
   rm -f "$rel"/*.tracked
   echo "배포 zip 끝 (main $head):"; printf '  %s\n' "${made[@]}"
+}
+
+# 스토어 zip (#90) — 실사용만, key 뺌
+store() {
+  local branch head origin dirty ver day rel z draft=''
+  branch=$(git rev-parse --abbrev-ref HEAD) || return 1
+  head=$(git rev-parse --short HEAD) || return 1
+  dirty=$(git status --porcelain -- recorder-core service build.command)
+  if [ "$branch" != main ] || [ -n "$dirty" ]; then
+    draft=1
+  else
+    git fetch -q origin main || { echo "origin/main 을 받지 못함(인터넷?) — 멈춤" >&2; return 1; }
+    origin=$(git rev-parse --short origin/main)
+    [ "$head" = "$origin" ] || draft=1
+  fi
+  rel=build/store; day=$(date +'%m%d')
+  mkdir -p "$rel" || return 1
+  rm -rf "${rel:?}/service"
+  merge service "$rel/service" no-mark || { echo "service 합치기 실패" >&2; return 1; }
+  python3 - "$rel/service/manifest.json" <<'PY3' || { rm -rf "${rel:?}/service"; echo "manifest 에서 key 빼기 실패" >&2; return 1; }
+import json, sys
+p = sys.argv[1]
+m = json.load(open(p, encoding='utf-8'))
+if 'key' not in m: sys.exit("  service/manifest.json 에 key 가 없음 — 원본이 바뀌었는지 볼 것")
+del m['key']
+open(p, 'w', encoding='utf-8').write(json.dumps(m, ensure_ascii=False, indent=2) + '\n')
+PY3
+  ver=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['version'])" "$rel/service/manifest.json") || { rm -rf "${rel:?}/service"; return 1; }
+  if [ -n "$draft" ]; then
+    z="$rel/justinneed-service-store-$ver-$day-$head-draft.zip"
+  else
+    z="$rel/justinneed-service-store-$ver-$day-$head.zip"
+  fi
+  rm -f "$z"
+  git ls-files -- "$CORE" service | sed -e "s#^$CORE/##" -e "s#^service/##" | sort -u > "$rel/service.tracked" || { rm -rf "${rel:?}/service"; return 1; }
+  (cd "$rel/service" && zip -qr "../$(basename "$z")" . -x '.*') || { rm -f "$z"; rm -rf "${rel:?}/service"; echo "$z 묶기 실패" >&2; return 1; }
+  rm -rf "${rel:?}/service"
+  python3 - "$z" "$rel/service.tracked" <<'PY4' || { rm -f "$z" "$rel/service.tracked"; echo "검사 실패 — zip 을 지움. 위 ✗ 줄을 볼 것" >&2; return 1; }
+import json, os, sys, zipfile
+z, tracked_p = sys.argv[1:3]
+ok = True
+def check(cond, msg):
+    global ok
+    print(('  ✓ ' if cond else '  ✗ ') + msg)
+    ok = ok and cond
+print(z)
+f = zipfile.ZipFile(z)
+names = f.namelist()
+m = json.loads(f.read('manifest.json'))
+check(m.get('name') == 'JustInNeed', f"이름 = {m.get('name')!r}")
+check('key' not in m, 'key 없음 (스토어가 ID 를 정함)')
+check('version_name' not in m, f"개발 표시(version_name) 없음 — 번호 {m['version']}")
+check(not any(n.endswith('.pem') for n in names), '개인 키(.pem) 없음')
+check(not any(p.startswith('.') for n in names for p in n.split('/') if p), '숨김 파일(.DS_Store 등) 없음')
+tracked = set(open(tracked_p, encoding='utf-8').read().split('\n')) - {''}
+extra = sorted(n for n in names if not n.endswith('/') and n not in tracked)
+check(not extra, 'git 이 지키는 파일만' + (f' — 섞인 것: {extra[:5]}' if extra else ''))
+check('localhost' not in json.dumps(m), 'manifest 에 localhost 없음')
+check(m.get('host_permissions') == ['https://api.justinneed.xyz/*'], f"서버 주소 = {m.get('host_permissions')}")
+check(m.get('externally_connectable', {}).get('matches') == ['https://just-in-need-fe.vercel.app/*'],
+      f"웹 주소 = {m.get('externally_connectable')}")
+auth = f.read('bg-auth.js').decode('utf-8')
+check('const API_BASE = PROD_API;' in auth and 'const WEB_BASE = PROD_WEB;' in auth, 'bg-auth 운영 주소(시험 서버 아님)')
+icons = sorted(set(m.get('icons', {}).values()))
+check(bool(icons) and all(i in names for i in icons), f"아이콘 파일 있음: {icons}")
+print(f"  · 크기 {os.path.getsize(z) / 1024:.0f}KB")
+sys.exit(0 if ok else 1)
+PY4
+  rm -f "$rel/service.tracked"
+  if [ -n "$draft" ]; then
+    echo "스토어 zip 끝 — ⚠ 제출용 아님(브랜치 $branch · 커밋 $head$( [ -n "$dirty" ] && echo ' · 커밋 안 한 변경 있음')). 첫 업로드로 ID 받기용:"
+  else
+    echo "스토어 zip 끝 (main $head) — 제출용:"
+  fi
+  echo "  $z"
 }
 
 # 합치기: 엔진 + 버전 폴더 → out. 세 번째 인자 no-mark 면 개발 표시를 안 넣는다(배포용)
@@ -158,6 +240,9 @@ merge() {
 
 if [ "${1:-}" = zip ]; then
   release; exit $?
+fi
+if [ "${1:-}" = store ]; then
+  store; exit $?
 fi
 
 versions=("$@")
