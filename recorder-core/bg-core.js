@@ -121,7 +121,7 @@ const NO_RECORD_SITES = [
   { url: 'account.live.com', why: 'login' },
   { url: 'auth.wikimedia.org', why: 'login' },
   // 위 예외에 넣은 블로그 사이트의 진짜 로그인 · 가입 화면(11-30, 주소 모양 = 예상 · 서현 실측 전). 글 주소(/@누구/… · 블로그 하위 도메인)는 안 걸림.
-  { url: 'velog.io', why: 'login', exactHost: true, path: '^/(signup|register|login)$' },
+  { url: 'velog.io', why: 'login', exactHost: true, path: '^/(signup|register|login|settings?)$' },   // /setting = 내 정보(이메일 · 이름, 11-30 서현 실측)
   { url: 'tistory.com', why: 'login', exactHost: true, path: '^/(auth|member)(/|$)' },     // www.tistory.com/auth/login
   { url: 'wordpress.com', why: 'login', exactHost: true, path: '^/(log-in|start)(/|$)' },
   { url: 'medium.com', why: 'login', exactHost: true, path: '^/m/(signin|callback)(/|$)' },
