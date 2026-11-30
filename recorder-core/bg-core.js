@@ -195,6 +195,8 @@ const NO_RECORD_SITES = [
   { url: 'msearch.shopping.naver.com', why: 'search' },   // 그 모바일
   { url: 'section.blog.naver.com/Search', why: 'search' },          // 블로그 홈 검색(Search/Post.naver?keyword=…)
   { url: 'section.cafe.naver.com/ca-fe/home/search', why: 'search' },  // 카페 홈 검색
+  // 티스토리 블로그 관리 화면(11-30 서현 "글쓰기 탭 제외"): 블로그이름.tistory.com/manage/… = 글쓰기 · 통계 · 설정. 쓰는 중인 글 · 블로그 설정이 보임.
+  { url: 'tistory.com', why: 'edit', path: '^/manage(/|$)' },
   { url: 'tistory.com', why: 'search', path: '^/search(/|$)' },   // 티스토리 검색(11-30 서현): www.tistory.com/search?keyword= · 각 블로그 안 검색 /search/<말>. 글 = /entry/… · /<번호>
   // 티스토리 본사 화면(www.tistory.com) = 글이 없는 곳(11-30 서현: 홈 /?category= · 피드 /feed · 스킨 /userskin). 글은 각 블로그
   //   하위 도메인(블로그이름.tistory.com)에만 있어 이 줄에 안 걸림. 로그인 /auth 는 위 login 줄 · 검색은 바로 위 search 줄이 먼저 걸림.
@@ -313,6 +315,7 @@ const SKIP_TEXT = {
   list: { label: '글 목록 화면', head: '글 목록 화면은 기록하지 않아요', note: '본문이 없는 글 목록 화면(게시판 · 기사 목록)은 기록하지 않아요. 글을 열면 다시 기록돼요', quiet: true },
   home: { label: '포털 첫 화면', head: '첫 화면은 기록하지 않아요', note: '본문이 없는 첫 화면은 기록하지 않아요. 글을 열면 다시 기록돼요', quiet: true },
   infinite: { label: '무한 스크롤 사이트', head: '이 사이트는 기록할 수 없어요', note: '읽는 동안 다음 글이 끝없이 이어 붙는 사이트예요' },
+  edit: { label: '글쓰기 · 관리 화면', head: '글쓰기 · 관리 화면은 기록하지 않아요', note: '내가 쓰는 중인 글이나 블로그 설정이 보이는 화면은 기록하지 않아요. 다른 화면으로 가면 다시 기록돼요', quiet: true },
   excluded: { label: '수집 제외 사이트', head: '이 사이트는 기록하지 않아요', note: '웹 설정에서 수집 제외로 지정한 사이트예요' },
 };
 const ICON = (off) => ({ 16: `icons/icon16${off}.png`, 32: `icons/icon32${off}.png`, 48: `icons/icon48${off}.png`, 128: `icons/icon128${off}.png` });
