@@ -220,7 +220,8 @@ const NO_RECORD_SITES = [
   //   블로그스팟, docs.* 문서 사이트). 자기 도메인 워드프레스 블로그 · 행사 안내 사이트는 못 가림 — 보이면 여기 더한다.
   //   사전 확인(home-check.md 38곳): 기사 · 글 오탐 0, 홈 32곳 걸림. 놓친 곳(넘어간 주소)은 아래 exact 줄.
   { url: '(모든 사이트 첫 화면 /)', why: 'home', home: true,
-    except: '(^|\\.)(notion\\.site|oopy\\.io|super\\.site|github\\.io|blogspot\\.com)$|^docs\\.' },
+  //   티스토리 · 워드프레스 블로그 첫 화면도 최신 글 본문을 띄우는 스킨이 많아 기록(11-30 서현 원칙 — 위 네이버 블로그 주석). 본사 www.tistory.com 은 위 list 줄이 먼저 걸림.
+    except: '(^|\\.)(notion\\.site|oopy\\.io|super\\.site|github\\.io|blogspot\\.com|tistory\\.com|wordpress\\.com)$|^docs\\.' },
   { url: 'news.kbs.co.kr/news/pc/main/main.html', why: 'home', exact: true },
   { url: 'news.sbs.co.kr/news/newsMain.do', why: 'home', exact: true },
   { url: 'clien.net/service', why: 'home', exact: true },
@@ -276,9 +277,8 @@ const NO_RECORD_SITES = [
   // 네이버 블로그 섹션(section.blog.naver.com): 블로그 홈 · 주제별 글 · 검색 = 전부 글 목록(11-26 서현 "네이버 블로그 본문만").
   //   글은 blog.naver.com · m.blog.naver.com 이라 안 걸림. 검색 화면은 위 search 줄이 먼저 걸려 "검색 결과 화면"으로 보인다.
   { url: 'section.blog.naver.com', why: 'list', exactHost: true },
-  // 네이버 블로그 글쓴이별 홈(11-30 서현: blog.naver.com/<아이디> · 모바일 m.). 글 = /<아이디>/<글번호> · /PostView.naver?blogId=…&logNo=….
-  //   PC 홈은 안쪽 칸(iframe)에 최근 글을 띄우기도 하지만 홈 화면 자체는 막는다(서현). 그 밖 목록(PostList · 카테고리 ?categoryNo= 등)도 같이 걸림.
-  { url: 'blog.naver.com', why: 'list', article: '^/[^/]+/\\d+/?($|\\?)|^/PostView\\.(naver|nhn)' },
+  // 네이버 블로그 글쓴이별 홈(blog.naver.com/<아이디>) · 카테고리 목록(PostList)은 막지 않는다(11-30 서현 "글을 읽었는데 기록이 안 되는 게
+  //   훨씬 치명적 — 홈이 이상하게 기록돼도 넘어간다"): 블로그마다 홈 · 목록에 최신 글 본문을 통째로 띄우는 구성이 많다(blog.naver.com/ba4040).
   // JTBC 영상 플레이어(vod.jtbc.co.kr/player/clip/…): 본문 글 없는 동영상 화면, 본문 추출도 안 됨(11-26 서현).
   { url: 'vod.jtbc.co.kr', why: 'video', exactHost: true },
   // 네이버 언론사 홈(media.naver.com/press/<번호>?sid=…): 언론사별 기사 목록 + 무한 스크롤(11-27 서현). 기사는 n.news.naver.com 이라
