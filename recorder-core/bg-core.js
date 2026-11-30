@@ -119,13 +119,14 @@ const NO_RECORD_SITES = [
   { url: 'login.microsoftonline.com', why: 'login' },
   { url: 'login.live.com', why: 'login' },
   { url: 'account.live.com', why: 'login' },
-  { url: 'auth.wikimedia.org', why: 'login' },
+  { url: 'auth.wikimedia.org', why: 'login' },       // 위키백과 통합 로그인(11-27 서현 실측 — 위키미디어가 위 예외라 빠졌음)
   // 위 예외에 넣은 블로그 사이트의 진짜 로그인 · 가입 화면(11-30, 주소 모양 = 예상 · 서현 실측 전). 글 주소(/@누구/… · 블로그 하위 도메인)는 안 걸림.
   { url: 'velog.io', why: 'login', exactHost: true, path: '^/(signup|register|login|settings?)$' },   // /setting = 내 정보(이메일 · 이름, 11-30 서현 실측)
   { url: 'tistory.com', why: 'login', exactHost: true, path: '^/(auth|member)(/|$)' },     // www.tistory.com/auth/login
   { url: 'wordpress.com', why: 'login', exactHost: true, path: '^/(log-in|start)(/|$)' },
   { url: 'medium.com', why: 'login', exactHost: true, path: '^/m/(signin|callback)(/|$)' },
-  { url: 'dev.to', why: 'login', exactHost: true, path: '^/(enter|users/sign_in)(/|$)' },       // 위키백과 통합 로그인(11-27 서현 실측 — 위키미디어가 위 예외라 빠졌음)
+  { url: 'dev.to', why: 'login', exactHost: true, path: '^/(enter|users/sign_in)(/|$)' },
+  { url: 'brunch.co.kr', why: 'login', exactHost: true, path: '^/(signin|signup)(/|$)' },
   // 위키백과 · 위키미디어 안의 로그인 · 계정 만들기 특수 문서(문서 '로그인'은 기록)
   { url: 'wikipedia.org', why: 'login', path: '^/wiki/(특수|Special):(로그인|UserLogin|계정만들기|CreateAccount)(/|$)' },
   { url: 'wikimedia.org', why: 'login', path: '^/wiki/(특수|Special):(로그인|UserLogin|계정만들기|CreateAccount)(/|$)' },
@@ -205,7 +206,8 @@ const NO_RECORD_SITES = [
   { url: 'velog.io/search', why: 'search', exactHost: true },     // velog 검색(11-30 서현 실측: 내리면 결과가 계속 붙음)
   // velog 나머지 = 글 목록(홈 · 트렌딩 · 최신 · 피드 · 태그 · 내 정보 목록 · 글쓴이 글 목록 · 시리즈). 글 = /@글쓴이/<글 주소>.
   //   /@글쓴이/posts · /series/… · /about 은 목록 · 소개 화면이라 글 모양에서 뺀다. 주소 모양 = 예상(서현 실측 전).
-  { url: 'velog.io', why: 'list', exactHost: true, article: '^/@[^/]+/(?!(posts|series|about)(/|$))[^/?]+' },
+  { url: 'velog.io', why: 'edit', exactHost: true, path: '^/write$' },   // velog 글쓰기(?id= 고쳐 쓰기 포함)
+  { url: 'velog.io', why: 'list', exactHost: true, article: '^/@[^/]+/(?!(posts|series|about)(/|\\?|$))[^/?]+' },
   { url: 'google.com', why: 'home', exact: true },
   { url: 'google.co.kr', why: 'home', exact: true },
   { url: 'google.com/webhp', why: 'home', exact: true },
@@ -220,7 +222,7 @@ const NO_RECORD_SITES = [
   //   블로그스팟, docs.* 문서 사이트). 자기 도메인 워드프레스 블로그 · 행사 안내 사이트는 못 가림 — 보이면 여기 더한다.
   //   사전 확인(home-check.md 38곳): 기사 · 글 오탐 0, 홈 32곳 걸림. 놓친 곳(넘어간 주소)은 아래 exact 줄.
   { url: '(모든 사이트 첫 화면 /)', why: 'home', home: true,
-  //   티스토리 · 워드프레스 블로그 첫 화면도 최신 글 본문을 띄우는 스킨이 많아 기록(11-30 서현 원칙 — 위 네이버 블로그 주석). 본사 www.tistory.com 은 위 list 줄이 먼저 걸림.
+  //   티스토리 · 워드프레스 블로그 첫 화면도 최신 글 본문을 띄우는 스킨이 많아 기록(11-30 서현 원칙 — 아래 네이버 블로그 주석). 본사 www.tistory.com 은 위 list 줄이 먼저 걸림.
     except: '(^|\\.)(notion\\.site|oopy\\.io|super\\.site|github\\.io|blogspot\\.com|tistory\\.com|wordpress\\.com)$|^docs\\.' },
   { url: 'news.kbs.co.kr/news/pc/main/main.html', why: 'home', exact: true },
   { url: 'news.sbs.co.kr/news/newsMain.do', why: 'home', exact: true },
