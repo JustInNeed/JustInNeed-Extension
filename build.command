@@ -162,6 +162,9 @@ PY3
   # 디버그 패널 켜는 칸을 숨긴다(11-30 서현 — 개발자용). 패널 기본값이 꺼짐이라 칸이 없으면 켤 길이 없다. 코드(8-overlay · 9-panel)는 그대로
   swap "$rel/service/popup.html" '<label class="opt"><input type="checkbox" id="f-panel">' '<label class="opt" style="display:none"><input type="checkbox" id="f-panel">' ||
     { rm -rf "${rel:?}/service"; echo "팝업 디버그 칸 숨기기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
+  swap "$rel/service/popup.html" '
+      파일로 남기려면 디버그 패널의 [내보내기]를 누르세요.' '' ||
+    { rm -rf "${rel:?}/service"; echo "팝업 '디버그 패널 [내보내기]' 안내 빼기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
   ver=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['version'])" "$rel/service/manifest.json") || { rm -rf "${rel:?}/service"; return 1; }
   if [ -n "$draft" ]; then
     z="$rel/justinneed-service-store-$ver-$day-$head-draft.zip"
@@ -202,6 +205,7 @@ icons = sorted(set(m.get('icons', {}).values()))
 check(bool(icons) and all(i in names for i in icons), f"아이콘 파일 있음: {icons}")
 popup = f.read('popup.html').decode('utf-8')
 check('<label class="opt" style="display:none"><input type="checkbox" id="f-panel">' in popup, '팝업 "디버그 패널 보이기" 칸 숨김')
+check('디버그 패널' not in popup.replace('디버그 패널 보이기', ''), '팝업에 디버그 패널 안내 문장 없음')
 print(f"  · 크기 {os.path.getsize(z) / 1024:.0f}KB")
 sys.exit(0 if ok else 1)
 PY4
