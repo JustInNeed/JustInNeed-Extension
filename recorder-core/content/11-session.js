@@ -50,6 +50,7 @@
  *   세션과 어긋난 채로 남는다. 그래서 탭이 보이게 될 때마다 hello 로 다시
  *   물어서 놓친 시작/정지를 따라잡는다. start 는 이미 기록 중이면 무시되므로
  *   여러 번 불러도 구간이 중복으로 열리지 않는다.
+ *   크롬이 미리 준비 중인 문서(document.prerendering)는 합류하지 않고, 실제 화면이 될 때(prerenderingchange) 합류한다(#88).
  *
  * --- 기록 안 할 주소 (#49) ----------------------------------------------------
  *   규칙은 background 가 hello · 방송(sessionMsg.skip)으로 준다. 합류 직전 · SPA 이동 직후에 이 탭 주소를 맞춰 보고
@@ -277,6 +278,10 @@
 
   function joinIfRecording() {
     if (!session.recording) return;
+    // 크롬이 미리 준비 중인 문서(prerender)는 아직 사람이 안 본 글 → 기록 구간을 열지 않는다(#88 보험).
+    //   숨은 문서라 틱이 안 돌아 원래도 page · flush 는 안 나가지만(5-recorder [C2]), 구간 자체를 막아 둔다.
+    //   실제 화면이 되면 아래 prerenderingchange → resync 가 다시 합류시킨다. skip 판정도 그때 한다(bg-core 가 미리 준비 중 skip 을 무시함).
+    if (document.prerendering) return;
     if (skipCheck()) return;
     RBC.frames.send('start', {
       sessionId: session.sessionId, epoch: session.epoch, query: session.query,

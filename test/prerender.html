@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!--
+  prerender.html — 크롬이 미리 준비한 문서(prerender)가 기록에 섞이지 않는지 보는 시험 글 (#88, 2026-11-30)
+  띄우기: cd test && python3 -m http.server 8000  →  http://localhost:8000/prerender.html
+    (file:// 로 열면 미리 준비가 안 된다 — 꼭 로컬 서버로)
+  이 페이지(글 1)는 크롬에게 "글 2(?id=2)를 미리 준비해" 라고 지시한다(speculation rules).
+  글 2 는 맨 위 상자에 자기가 미리 준비된 문서였는지 보여 준다.
+
+  확인 순서:
+    1) 기록 시작 · 디버그 패널 켜고 글 1 을 연다.
+    2) 개발자 도구 → Application → Speculative loads(또는 Preloading) 에서 ?id=2 가 Ready(준비됨)인지 본다.
+       안 보이면 이 시험은 무효(크롬이 미리 준비를 안 함 — 확장 · 절전 · 데이터 절약 모드 등).
+    3) 글 1 에서 10초쯤 머문다.
+  정상: 3) 동안 패널 · 팝업의 글 수가 그대로(글 1 하나). 글 2 링크를 누르면 그때 글 2 가 하나 늘고,
+        글 2 맨 위 상자가 "미리 준비된 문서였음: 예" 로 뜬다.
+  이상: 글 2 를 누르기 전에 글 수가 늘어남 / 내보낸 기록에 글 2 의 page 시각이 누르기 전.
+  무효: 글 2 상자가 "아니오" — 크롬이 미리 준비를 안 했으니 보험이 시험되지 않았다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>미리 준비 시험</title>
+<script type="speculationrules">
+{ "prerender": [ { "source": "list", "urls": ["prerender.html?id=2"], "eagerness": "immediate" } ] }
+</script>
+<style>
+  body { font: 17px/1.75 -apple-system, "Apple SD Gothic Neo", sans-serif; margin: 0; color: #222; }
+  #state { max-width: 640px; margin: 20px auto 0; padding: 10px 14px; border: 2px solid #888; border-radius: 8px; font-size: 15px; }
+  #state.yes { border-color: #2a8a3a; background: #eefbef; }
+  #state.no { border-color: #b36b00; background: #fff6e8; }
+  main { max-width: 640px; margin: 30px auto 400px; padding: 0 20px; }
+</style>
+</head>
+<body>
+<div id="state"></div>
+<main id="main"></main>
+<script>
+  const id = +(new URLSearchParams(location.search).get('id') || 1);
+  const t = id === 1 ? '등대' : '우체국';
+  document.title = '미리 준비 시험 ' + id;
+  document.getElementById('main').innerHTML = `<article><h1>글 ${id}: ${t} 이야기</h1>` +
+    (id === 1 ? '<p><a href="prerender.html?id=2">글 2 로 가기 (미리 준비된 글)</a></p>' : '') +
+    Array.from({ length: 8 }, (_, i) => `<p>[글 ${id} · 문단 ${i + 1}] ${t}을 지키는 사람은 ${i + 3}년째 같은 시간에 불을 켠다. ` +
+      `${id}번째 글의 이 문단은 ${t} 주변의 ${i + 1}번째 풍경을 적었다. 바람이 세게 부는 날에도 ${t}의 하루는 똑같이 시작되고, ` +
+      `그 반복이 마을 사람들에게 이상한 안도감을 준다. 기록자는 그 장면을 ${id * 10 + i}장의 사진으로 남겼다.</p>`).join('') +
+    '</article>';
+
+  // 상자: 글 1 = 지시했다는 안내. 글 2 = 미리 준비된 문서였는지(activationStart > 0) · 화면이 된 시각.
+  const box = document.getElementById('state');
+  function show() {
+    if (id === 1) {
+      box.textContent = '글 2 를 미리 준비하라고 크롬에 지시함 — 개발자 도구 Application → Speculative loads 에서 Ready 인지 확인';
+      return;
+    }
+    const nav = performance.getEntriesByType('navigation')[0];
+    const pre = !!(nav && nav.activationStart > 0);
+    box.className = pre ? 'yes' : 'no';
+    box.textContent = '미리 준비된 문서였음: ' + (pre ? '예' : '아니오 (이 시험은 무효)') +
+      (pre ? ` · 준비 시작 뒤 ${Math.round(nav.activationStart)}ms 에 화면이 됨 · 화면이 된 시각 ${new Date().toLocaleTimeString()}` : '');
+  }
+  if (document.prerendering) document.addEventListener('prerenderingchange', show, { once: true });
+  else show();
+</script>
+</body>
+</html>
