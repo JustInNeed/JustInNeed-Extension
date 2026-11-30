@@ -104,7 +104,11 @@ const NO_RECORD_SITES = [
     // 예외(11-27 서현 "예외 도메인으로"): 위키 · 코드 저장소 · 패키지 · 개발 문서는 Login · Register · sign-in 이 글 제목인 주소가 흔함
     //   (검토가 확인: /wiki/Login · github.com/<사람>/register · npmjs.com/package/register). 그 사이트의 진짜 로그인 화면은 기록됨 —
     //   입력칸 값은 원래 기록 안 됨. 경로에 /docs/ · /tag/ · /tags/ · /category/ 가 있으면(개발 문서 · 태그 목록)도 안 건다.
-    except: '(^|\\.)(wikipedia\\.org|wikimedia\\.org|namu\\.wiki|github\\.com|gitlab\\.com|npmjs\\.com|pypi\\.org|developer\\.mozilla\\.org|stackoverflow\\.com)$|^docs\\.',
+    //   블로그 · 글 모음 사이트(11-30 서현 "velog · 네이버 블로그 같은 문서 사이트 더 제외"): 글 주소 한 칸이 글쓴이가 정한 말이라
+    //   velog.io/@누구/join · 블로그.tistory.com/entry/login · …blogspot.com/…/join.html 같은 글이 막혔음. 이 사이트들의 진짜 로그인
+    //   화면은 아래 사이트별 login 줄로 따로 막는다(네이버 블로그 · 블로그스팟은 nid.naver.com · accounts.google.com 에서 로그인).
+    except: '(^|\\.)(wikipedia\\.org|wikimedia\\.org|namu\\.wiki|github\\.com|gitlab\\.com|npmjs\\.com|pypi\\.org|developer\\.mozilla\\.org|stackoverflow\\.com' +
+      '|velog\\.io|blog\\.naver\\.com|tistory\\.com|brunch\\.co\\.kr|medium\\.com|notion\\.site|oopy\\.io|github\\.io|blogspot\\.com|wordpress\\.com|dev\\.to)$|^docs\\.',
     exceptPath: '/(docs?|documentation|tags?|category|categories)(/|$)' },
   { url: 'nid.naver.com', why: 'login' },            // 네이버 로그인 · 가입 · 내 정보
   { url: 'accounts.google.com', why: 'login' },
@@ -115,7 +119,13 @@ const NO_RECORD_SITES = [
   { url: 'login.microsoftonline.com', why: 'login' },
   { url: 'login.live.com', why: 'login' },
   { url: 'account.live.com', why: 'login' },
-  { url: 'auth.wikimedia.org', why: 'login' },       // 위키백과 통합 로그인(11-27 서현 실측 — 위키미디어가 위 예외라 빠졌음)
+  { url: 'auth.wikimedia.org', why: 'login' },
+  // 위 예외에 넣은 블로그 사이트의 진짜 로그인 · 가입 화면(11-30, 주소 모양 = 예상 · 서현 실측 전). 글 주소(/@누구/… · 블로그 하위 도메인)는 안 걸림.
+  { url: 'velog.io', why: 'login', exactHost: true, path: '^/(signup|register|login)$' },
+  { url: 'tistory.com', why: 'login', exactHost: true, path: '^/(auth|member)(/|$)' },     // www.tistory.com/auth/login
+  { url: 'wordpress.com', why: 'login', exactHost: true, path: '^/(log-in|start)(/|$)' },
+  { url: 'medium.com', why: 'login', exactHost: true, path: '^/m/(signin|callback)(/|$)' },
+  { url: 'dev.to', why: 'login', exactHost: true, path: '^/(enter|users/sign_in)(/|$)' },       // 위키백과 통합 로그인(11-27 서현 실측 — 위키미디어가 위 예외라 빠졌음)
   // 위키백과 · 위키미디어 안의 로그인 · 계정 만들기 특수 문서(문서 '로그인'은 기록)
   { url: 'wikipedia.org', why: 'login', path: '^/wiki/(특수|Special):(로그인|UserLogin|계정만들기|CreateAccount)(/|$)' },
   { url: 'wikimedia.org', why: 'login', path: '^/wiki/(특수|Special):(로그인|UserLogin|계정만들기|CreateAccount)(/|$)' },
