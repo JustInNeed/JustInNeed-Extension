@@ -276,6 +276,9 @@ const NO_RECORD_SITES = [
   // 네이버 블로그 섹션(section.blog.naver.com): 블로그 홈 · 주제별 글 · 검색 = 전부 글 목록(11-26 서현 "네이버 블로그 본문만").
   //   글은 blog.naver.com · m.blog.naver.com 이라 안 걸림. 검색 화면은 위 search 줄이 먼저 걸려 "검색 결과 화면"으로 보인다.
   { url: 'section.blog.naver.com', why: 'list', exactHost: true },
+  // 네이버 블로그 글쓴이별 홈(11-30 서현: blog.naver.com/<아이디> · 모바일 m.). 글 = /<아이디>/<글번호> · /PostView.naver?blogId=…&logNo=….
+  //   PC 홈은 안쪽 칸(iframe)에 최근 글을 띄우기도 하지만 홈 화면 자체는 막는다(서현). 그 밖 목록(PostList · 카테고리 ?categoryNo= 등)도 같이 걸림.
+  { url: 'blog.naver.com', why: 'list', article: '^/[^/]+/\\d+/?($|\\?)|^/PostView\\.(naver|nhn)' },
   // JTBC 영상 플레이어(vod.jtbc.co.kr/player/clip/…): 본문 글 없는 동영상 화면, 본문 추출도 안 됨(11-26 서현).
   { url: 'vod.jtbc.co.kr', why: 'video', exactHost: true },
   // 네이버 언론사 홈(media.naver.com/press/<번호>?sid=…): 언론사별 기사 목록 + 무한 스크롤(11-27 서현). 기사는 n.news.naver.com 이라
@@ -694,6 +697,9 @@ const handlers = {
 
   // 기록 안 할 주소에 걸렸다 / 풀렸다 (#49). 탭이 판정해 보낸다(rule = 규칙 url, null = 안 걸림). 주소는 안 받는다.
   async skip(m, sender) {
+    // 크롬이 미리 열어 둔 화면(주소창에 치는 동안 검색 결과 · 다음 글을 뒤에서 미리 띄움)도 같은 탭 번호로 알려 온다(11-30 서현 실측 —
+    //   멀쩡한 블로그 글 탭이 "검색 결과 화면" 회색, 예상 원인). 지금 보이는 문서가 아니면 무시 — 그 화면이 실제로 뜨면 11-session 이 다시 알린다.
+    if (sender.documentLifecycle && sender.documentLifecycle !== 'active') return { ok: true, ignored: sender.documentLifecycle };
     const tabId = sender.tab ? sender.tab.id : null;
     const rule = (m && m.rule) || null;
     let changed = false;
