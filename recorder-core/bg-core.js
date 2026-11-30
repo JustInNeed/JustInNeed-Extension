@@ -96,6 +96,98 @@ const IDLE_TEST = { in: 20 * 1000, out: 40 * 1000 };   // 패널 "빠른 시험"
 //     (0-core skipMatch) — naver.com 아래 뉴스 · 블로그 글, 쇼핑 상품은 그대로 기록. 주소 모양은 서현 실측 전 = 예상.
 const NO_RECORD_SITES = [
   { url: 'zdnet.co.kr', why: 'infinite' },      // 11-06 서현: 6번 스크롤 = 기사 7개 · 주소 · 제목 바뀜
+  // 로그인 · 회원가입 화면(#86, 11-27 서현 "개인정보가 들어가는 페이지라 빼는 시도라도"): 입력칸 값(아이디 · 비밀번호)은 원래 기록에
+  //   안 들어가지만, 이름 · 이메일 · 약관 같은 글이 보이는 화면이라 통째로 뺀다. 목록 맨 앞 — 다른 이유(list 등)보다 먼저 보이게.
+  //   ① 모든 사이트: 주소 한 칸이 정확히 이 단어(+ .php 등 확장자)면. ② 로그인 전용 도메인. 화면의 비밀번호 칸 감지는 안 함(서현).
+  { url: '(모든 사이트 로그인 · 가입 주소)', why: 'login',
+    seg: '^(log-?in|sign-?in|sign_in|sign-?up|sign_up|join|register|log-?out|sign-?out)(\\.(php|html?|aspx?|jsp|do|naver|nhn))?$',
+    // 예외(11-27 서현 "예외 도메인으로"): 위키 · 코드 저장소 · 패키지 · 개발 문서는 Login · Register · sign-in 이 글 제목인 주소가 흔함
+    //   (검토가 확인: /wiki/Login · github.com/<사람>/register · npmjs.com/package/register). 그 사이트의 진짜 로그인 화면은 기록됨 —
+    //   입력칸 값은 원래 기록 안 됨. 경로에 /docs/ · /tag/ · /tags/ · /category/ 가 있으면(개발 문서 · 태그 목록)도 안 건다.
+    //   블로그 · 글 모음 사이트(11-30 서현 "velog · 네이버 블로그 같은 문서 사이트 더 제외"): 글 주소 한 칸이 글쓴이가 정한 말이라
+    //   velog.io/@누구/join · 블로그.tistory.com/entry/login · …blogspot.com/…/join.html 같은 글이 막혔음. 이 사이트들의 진짜 로그인
+    //   화면은 아래 사이트별 login 줄로 따로 막는다(네이버 블로그 · 블로그스팟은 nid.naver.com · accounts.google.com 에서 로그인).
+    except: '(^|\\.)(wikipedia\\.org|wikimedia\\.org|namu\\.wiki|github\\.com|gitlab\\.com|npmjs\\.com|pypi\\.org|developer\\.mozilla\\.org|stackoverflow\\.com' +
+      '|velog\\.io|blog\\.naver\\.com|tistory\\.com|brunch\\.co\\.kr|medium\\.com|notion\\.site|oopy\\.io|github\\.io|blogspot\\.com|wordpress\\.com|dev\\.to)$|^docs\\.',
+    exceptPath: '/(docs?|documentation|tags?|category|categories)(/|$)' },
+  { url: 'nid.naver.com', why: 'login' },            // 네이버 로그인 · 가입 · 내 정보
+  { url: 'accounts.google.com', why: 'login' },
+  { url: 'accounts.kakao.com', why: 'login' },
+  { url: 'logins.daum.net', why: 'login' },
+  { url: 'appleid.apple.com', why: 'login' },
+  { url: 'idmsa.apple.com', why: 'login' },
+  { url: 'login.microsoftonline.com', why: 'login' },
+  { url: 'login.live.com', why: 'login' },
+  { url: 'account.live.com', why: 'login' },
+  { url: 'auth.wikimedia.org', why: 'login' },       // 위키백과 통합 로그인(11-27 서현 실측 — 위키미디어가 위 예외라 빠졌음)
+  // 위 예외에 넣은 블로그 사이트의 진짜 로그인 · 가입 화면(11-30, 주소 모양 = 예상 · 서현 실측 전). 글 주소(/@누구/… · 블로그 하위 도메인)는 안 걸림.
+  { url: 'velog.io', why: 'login', exactHost: true, path: '^/(signup|register|login|settings?)$' },   // /setting = 내 정보(이메일 · 이름, 11-30 서현 실측)
+  { url: 'tistory.com', why: 'login', exactHost: true, path: '^/(auth|member)(/|$)' },     // www.tistory.com/auth/login
+  { url: 'wordpress.com', why: 'login', exactHost: true, path: '^/(log-in|start)(/|$)' },
+  { url: 'medium.com', why: 'login', exactHost: true, path: '^/m/(signin|callback)(/|$)' },
+  { url: 'dev.to', why: 'login', exactHost: true, path: '^/(enter|users/sign_in)(/|$)' },
+  { url: 'brunch.co.kr', why: 'login', exactHost: true, path: '^/(signin|signup)(/|$)' },
+  // 위키백과 · 위키미디어 안의 로그인 · 계정 만들기 특수 문서(문서 '로그인'은 기록)
+  { url: 'wikipedia.org', why: 'login', path: '^/wiki/(특수|Special):(로그인|UserLogin|계정만들기|CreateAccount)(/|$)' },
+  { url: 'wikimedia.org', why: 'login', path: '^/wiki/(특수|Special):(로그인|UserLogin|계정만들기|CreateAccount)(/|$)' },
+  // 위 예외 사이트의 진짜 로그인 · 가입 화면만 주소로 콕 집어(11-27 서현 "github.com/login 도") — 그 아래 주소까지.
+  { url: 'github.com/login', why: 'login' },          // github 은 login · signup · logout 을 사람 이름으로 못 씀(예약)
+  { url: 'github.com/signup', why: 'login' },
+  { url: 'github.com/logout', why: 'login' },
+  { url: 'github.com/session', why: 'login' },
+  { url: 'gitlab.com/users/sign_in', why: 'login' },
+  { url: 'gitlab.com/users/sign_up', why: 'login' },
+  { url: 'npmjs.com/login', why: 'login' },
+  { url: 'npmjs.com/signup', why: 'login' },
+  { url: 'pypi.org/account', why: 'login' },          // /account/login · /account/register · 비밀번호 찾기
+  { url: 'stackoverflow.com/users/login', why: 'login' },
+  { url: 'stackoverflow.com/users/signup', why: 'login' },
+  { url: 'accounts.firefox.com', why: 'login' },      // MDN 로그인이 넘어가는 모질라 계정(11-27 서현 실측 — 주소 경로가 /oauth 라 단어로 안 걸림)
+  { url: 'developer.mozilla.org/users', why: 'login' }, // MDN 계정 주소(/users/fxa/login 등) — MDN 이 위 예외라 따로
+  { url: 'namu.wiki/member', why: 'login' },          // 나무위키 문서는 /w/ — /member/ 는 로그인 · 가입 · 내 정보
+  // 디스코드(11-27 서현 "문서 화면 말고는 막기"): 대화 화면(/channels · /app)은 chat, 그 밖의 discord.com 은 문서 모양이 아니면 list
+  //   (/servers 서버 찾기 · 서버 소개 · 제품 소개 · 블로그 목록 /blog · /category/…). 문서 = 블로그 글 /blog/<글> · 안전 센터 글
+  //   /safety/<번호-글> · 개발 문서 /developers/docs/… · 약관 /terms · /privacy · /guidelines(11-27 앱 브라우저로 링크 모양 확인).
+  //   로그인 · 가입은 위 login 줄이 먼저. 첫 화면(/)은 이 list 줄에 걸린다(막히는 건 같고 이름표만 "글 목록 화면", 검토 11-30).
+  { url: 'discord.com/channels', why: 'chat' },
+  { url: 'discord.com/app', why: 'chat' },
+  { url: 'discord.com', why: 'list', exactHost: true, article: '^/(blog|safety)/[^/?]+|^/developers/docs/.+|^/(terms|privacy|guidelines)/?(\\?|$)' },
+  { url: 'support.discord.com', why: 'list', exactHost: true, article: '^/hc/([^/]+/)?articles/\\d+' },   // 고객센터 글(주소 모양 예상 — 앱 브라우저가 못 엶)
+  // Claude(claude.ai, 11-27 서현 "아무 채팅 안 썼으면 기록 안 하게 — 본문이 아니니까"): 새 채팅 화면이 / 가 아니라 /new 라
+  //   첫 화면 규칙(home)에 안 걸렸다 → /new 를 home 으로. 그 밖은 대화 · 공유 대화 · 아티팩트 주소 모양이 아니면 list
+  //   (대화 목록 /recents · 프로젝트 /projects · /project/<id> · 설정 등 — 정부24 · 디스코드와 같은 "문서만" 원칙).
+  //   주소 모양은 예상(앱 브라우저는 로그인 안 됨): 대화 /chat/<uuid> · 공유 /share/<uuid> · 아티팩트 /artifact/… · /public/artifacts/….
+  //   로그인 화면(/login)은 위 login 줄이 먼저.
+  //   Claude Code 대화 /code/session_<id> 도 기록(11-29 서현 "목록 화면으로 간주하고 빼더라" — 저장본 주소로 확인). /code 자체는 목록.
+  { url: 'claude.ai', why: 'home', exact: true },
+  { url: 'claude.ai/new', why: 'home', exact: true },
+  { url: 'claude.ai', why: 'list', exactHost: true, article: '^/(chat|share|artifact)/[^/?]+|^/public/artifacts/[^/?]+|^/code/session_[^/?]+' },
+  // Gemini(gemini.google.com, 11-30 서현 "첫 채팅이어도 첫 화면으로 안 잡힘"): 새 채팅 화면이 /app(계정 바꾸면 /u/<n>/app)이라
+  //   첫 화면 규칙에 안 걸렸다 → home. 기록 = 대화 /app/<id> · 노트북 /notebook/<id>(11-30 서현 "채팅이랑 다를 거 없는데 분류만 따로
+  //   — 클로드 프로젝트 폴더처럼" → 기록) · 공유 /share/<id> · 젬 대화 /gem/<젬>/<id>. 나머지(설정 · 젬 목록 · 라이브러리 등) list.
+  //   /app 은 서현 저장본 주소, /notebook/<id> 는 서현이 준 주소. /u/<n> · /share · /gem 모양은 예상(앱 브라우저는 로그인 안 됨).
+  { url: 'gemini.google.com', why: 'home', exactHost: true, path: '^(/u/\\d+)?(/app)?$' },
+  { url: 'gemini.google.com', why: 'list', exactHost: true, article: '^(/u/\\d+)?/(app|notebook|share)/[^/?]+|^(/u/\\d+)?/gem/[^/?]+/[^/?]+' },
+  // 홍익대(hongik.ac.kr, 11-30 서현 "공지사항 게시판 목록은 빼고 본문만 · 첫 화면도 제외"): 학교 · 학과 사이트가 같은 게시판
+  //   (글 = …do?mode=view&articleNo=<번호>, 목록 = mode=list, 앱 브라우저로 학과 공지 · 학교 뉴스 링크 확인). 첫 화면 = / · /kr · /kr/index.do ·
+  //   학과 /wwwce · /wwwce/index.do. 그 밖(학과 소개 0101.do 같은 메뉴 화면 · 목록)은 list. 하위 도메인 전부(학과 www<과> · 클래스넷 cn 등
+  //   다른 시스템도 글 모양이 아니면 막힘 — 클래스넷은 서현이 서버 제외 목록에도 넣을 것).
+  { url: 'hongik.ac.kr', why: 'home', path: '^$|^(/[a-z0-9]+)?/index\\.do$|^/(kr|en)$|^/www[a-z0-9]+$' },
+  { url: 'hongik.ac.kr', why: 'list', article: '[?&]mode=view(&|$)' },
+  // 뤼튼 · Perplexity(#86, 11-30 서현 "ChatGPT · Claude 와 같은 방식으로"): 대화 화면만 기록, 나머지 list.
+  //   뤼튼 대화 = /c/<id>(서현 저장본). Perplexity 대화 = /session/<id>(서현 저장본) · /search/<글> · 공개 글 /page/<글>(예상).
+  //   첫 화면(/)은 모든 사이트 home 규칙.
+  { url: 'wrtn.ai', why: 'list', exactHost: true, path: '.', article: '^/c/[^/?]+' },
+  { url: 'perplexity.ai', why: 'list', exactHost: true, path: '.', article: '^/(session|search|page)/[^/?]+' },
+  // 정부24(11-27 서현 "목록은 빼고 본문만 · 메뉴가 많아 규칙이 일일이 다르면 불편"): 상세 화면 주소 모양 하나로 가른다
+  //   (앱 브라우저 확인). 하위 도메인 X — *.gov.kr 다른 기관 사이트는 안 건다.
+  //   plus.gov.kr(새 정부24): 상세 = 경로 마지막 칸이 …dtl — 서비스 상세 /search/searchdtl?srvcId= · 공지 /portal/ntcmttr/ntcmttrdtl?pstSn= ·
+  //     혜택 상세 /portal/benefitV2/…/benefitSrvcDtl?svcSeq=. 내 정보 · 결제 · 민원 신청 · 회원(/mypage · /pay · /minwon · /member · /login)은
+  //     …dtl 이어도 개인 화면이라 기록 안 함. 그 밖(메뉴 · 목록 · 혜택 찾기 · 이용안내 메뉴)은 list.
+  //   gov.kr(옛 정부24 www): 민원 안내 상세 /mw/AA020InfoCappView.do?CappBizCD= · 정책 글 /portal/gvrnPolicy/view/<번호>?…(11-27 서현 실측,
+  //     같은 모양의 다른 메뉴도 /portal/<메뉴>/view/<번호> 로 — 예상). 지자체 소식은 각 시 · 도 사이트로 바로 나감.
+  { url: 'plus.gov.kr', why: 'list', exactHost: true, article: '^(?!/(mypage|pay|minwon|member|login)(/|$))[^?]*dtl/?(\\?|$)' },
+  { url: 'gov.kr', why: 'list', exactHost: true, article: '^/mw/AA020InfoCappView\\.do\\?|^/portal/[^/?]+/view/[^/?]+' },
   { url: 'google.com/search', why: 'search' },
   { url: 'google.co.kr/search', why: 'search' },
   { url: 'search.naver.com', why: 'search' },
@@ -104,6 +196,18 @@ const NO_RECORD_SITES = [
   { url: 'msearch.shopping.naver.com', why: 'search' },   // 그 모바일
   { url: 'section.blog.naver.com/Search', why: 'search' },          // 블로그 홈 검색(Search/Post.naver?keyword=…)
   { url: 'section.cafe.naver.com/ca-fe/home/search', why: 'search' },  // 카페 홈 검색
+  // 티스토리 블로그 관리 화면(11-30 서현 "글쓰기 탭 제외"): 블로그이름.tistory.com/manage/… = 글쓰기 · 통계 · 설정. 쓰는 중인 글 · 블로그 설정이 보임.
+  { url: 'tistory.com', why: 'edit', path: '^/manage(/|$)' },
+  { url: 'tistory.com', why: 'search', path: '^/search(/|$)' },   // 티스토리 검색(11-30 서현): www.tistory.com/search?keyword= · 각 블로그 안 검색 /search/<말>. 글 = /entry/… · /<번호>
+  // 티스토리 본사 화면(www.tistory.com) = 글이 없는 곳(11-30 서현: 홈 /?category= · 피드 /feed · 스킨 /userskin). 글은 각 블로그
+  //   하위 도메인(블로그이름.tistory.com)에만 있어 이 줄에 안 걸림. 로그인 /auth 는 위 login 줄 · 검색은 바로 위 search 줄이 먼저 걸림.
+  //   홈 /?category= 가 일반 첫 화면 규칙에 안 걸린 이유: ?쿼리가 붙은 첫 화면은 글일 수 있어(워드프레스 /?p=123) 일부러 안 거는 규칙.
+  { url: 'tistory.com', why: 'list', exactHost: true },
+  { url: 'velog.io/search', why: 'search', exactHost: true },     // velog 검색(11-30 서현 실측: 내리면 결과가 계속 붙음)
+  // velog 나머지 = 글 목록(홈 · 트렌딩 · 최신 · 피드 · 태그 · 내 정보 목록 · 글쓴이 글 목록 · 시리즈). 글 = /@글쓴이/<글 주소>.
+  //   /@글쓴이/posts · /series/… · /about 은 목록 · 소개 화면이라 글 모양에서 뺀다. 주소 모양 = 예상(서현 실측 전).
+  { url: 'velog.io', why: 'edit', exactHost: true, path: '^/write$' },   // velog 글쓰기(?id= 고쳐 쓰기 포함)
+  { url: 'velog.io', why: 'list', exactHost: true, article: '^/@[^/]+/(?!(posts|series|about)(/|\\?|$))[^/?]+' },
   { url: 'google.com', why: 'home', exact: true },
   { url: 'google.co.kr', why: 'home', exact: true },
   { url: 'google.com/webhp', why: 'home', exact: true },
@@ -118,13 +222,81 @@ const NO_RECORD_SITES = [
   //   블로그스팟, docs.* 문서 사이트). 자기 도메인 워드프레스 블로그 · 행사 안내 사이트는 못 가림 — 보이면 여기 더한다.
   //   사전 확인(home-check.md 38곳): 기사 · 글 오탐 0, 홈 32곳 걸림. 놓친 곳(넘어간 주소)은 아래 exact 줄.
   { url: '(모든 사이트 첫 화면 /)', why: 'home', home: true,
-    except: '(^|\\.)(notion\\.site|oopy\\.io|super\\.site|github\\.io|blogspot\\.com)$|^docs\\.' },
+  //   티스토리 · 워드프레스 블로그 첫 화면도 최신 글 본문을 띄우는 스킨이 많아 기록(11-30 서현 원칙 — 아래 네이버 블로그 주석). 본사 www.tistory.com 은 위 list 줄이 먼저 걸림.
+    except: '(^|\\.)(notion\\.site|oopy\\.io|super\\.site|github\\.io|blogspot\\.com|tistory\\.com|wordpress\\.com)$|^docs\\.' },
   { url: 'news.kbs.co.kr/news/pc/main/main.html', why: 'home', exact: true },
   { url: 'news.sbs.co.kr/news/newsMain.do', why: 'home', exact: true },
   { url: 'clien.net/service', why: 'home', exact: true },
   { url: 'ko.wikipedia.org/wiki/위키백과:대문', why: 'home', exact: true },
   { url: 'developer.mozilla.org/ko', why: 'home', exact: true },
   { url: 'developer.mozilla.org/en-US', why: 'home', exact: true },
+  // 기사 사이트 목록 화면(#86, 11-26 서현 "메뉴 눌러 들어가는 화면들도 제외 · 사이트마다 규칙"): 사이트마다 기사 주소 모양(article)
+  //   한 줄 — 그 도메인(exactHost, 하위 도메인 X)에서 주소가 기사 모양이 아니면 글 목록 화면. 메뉴 · 아래 칸 · 2쪽 · 검색 · 바뀐 메뉴까지.
+  //   모양은 각 사이트 첫 화면 링크로 확인(11-26, 보고 docs/reports/86.md). zdnet 은 무한 스크롤 줄(사이트 통째)이 이미 막음.
+  //   영상 · 포토 화면(11-27 서현 "글 본문 있는 곳만 풀기"): 열어 보고 글 본문이 있는 곳(뉴스1 · MBC 엠빅 · 서울경제 VOD · 연합 유튜브 ·
+  //   뉴시스 포토)은 기사 모양에 넣음. 글 없는 곳(한국일보 · JTBC 숏폼, 머니투데이 영상)과 중앙 디지털 스페셜(게임 · 설문, 서현)은 막힘.
+  //   문화일보는 앱 브라우저에 차단 화면이 떠 서현이 알려 준 기사 주소로 넣음(11-26). 주소 모양이 다른 특별 기사(연재 · 인터랙티브)는 막힐 수 있음 → 보이면 그 줄을 고친다.
+  { url: 'chosun.com', why: 'list', exactHost: true, article: '/20\\d\\d/\\d\\d/\\d\\d/' },   // 조선일보 /<칸>/2026/11/26/<ID>
+  { url: 'joongang.co.kr', why: 'list', exactHost: true, article: '^/article/\\d+' },   // 중앙일보
+  { url: 'donga.com', why: 'list', exactHost: true, article: '/article/' },   // 동아일보 /news/<칸>/article/all/<날짜>/<번호>/1
+  { url: 'hani.co.kr', why: 'list', exactHost: true, article: '/\\d+\\.html' },   // 한겨레 /arti/<칸>/<번호>.html
+  { url: 'khan.co.kr', why: 'list', exactHost: true, article: '/article/\\d+' },   // 경향신문(뉴스레터 /newsletter/…/article/ · 영어 /en/article/ 도 기사)
+  { url: 'hankookilbo.com', why: 'list', exactHost: true, article: '^/news/article/' },   // 한국일보
+  { url: 'kmib.co.kr', why: 'list', exactHost: true, article: '^/article/\\d+|arcid=' },   // 국민일보(옛 view.asp?arcid=)
+  { url: 'segye.com', why: 'list', exactHost: true, article: '^/newsView/\\d+' },   // 세계일보
+  { url: 'seoul.co.kr', why: 'list', exactHost: true, article: '/20\\d\\d/\\d\\d/\\d\\d/\\d+|newsView\\.php' },   // 서울신문(옛 newsView.php?id=)
+  { url: 'yna.co.kr', why: 'list', exactHost: true, article: '^/view/|^/channel/articles\\?vid=' },   // 연합뉴스 /view/AKR… (유튜브 본문 /channel/articles?vid= 도 글 본문 있음, 11-27)
+  { url: 'news1.kr', why: 'list', exactHost: true, article: '/\\d{6,}/?($|\\?)|^/videos/\\d+' },   // 뉴스1 /<칸>/<칸>/<번호> · 영상 /videos/<번호>(글 본문 있음, 11-27)
+  { url: 'newsis.com', why: 'list', exactHost: true, article: '^/view/|graview/?\\?id=' },   // 뉴시스 (포토 /photo/graview/?id= 도 사진 설명 글 있음, 11-27)
+  { url: 'mobile.newsis.com', why: 'list', exactHost: true, article: '^/view/' },   // 뉴시스 모바일(예상: PC 와 같은 모양)
+  { url: 'mk.co.kr', why: 'list', exactHost: true, article: '/\\d{7,}/?($|\\?)' },   // 매일경제 /news/<칸>/<번호>
+  { url: 'hankyung.com', why: 'list', exactHost: true, article: '/article/\\d{8,}' },   // 한국경제 /article/<번호>
+  { url: 'mt.co.kr', why: 'list', exactHost: true, article: '/20\\d\\d/\\d\\d/\\d\\d/\\d{10,}|mtview\\.php' },   // 머니투데이(옛 mtview.php?no=)
+  { url: 'sedaily.com', why: 'list', exactHost: true, article: '^/article/\\d+|NewsView|^/vod/(short/)?\\d+' },   // 서울경제(옛 NewsView · 영상 /vod/ — 글 본문 있음, 11-27)
+  { url: 'edaily.co.kr', why: 'list', exactHost: true, article: '[?&]newsId=' },   // 이데일리 /News/Read?newsId=
+  { url: 'biz.heraldcorp.com', why: 'list', exactHost: true, article: '^/article/\\d+' },   // 헤럴드경제
+  { url: 'asiae.co.kr', why: 'list', exactHost: true, article: '^/article/(.+/)?\\d{10,}' },   // 아시아경제(심층 /article/in-depth/<번호> 도 기사)
+  { url: 'fnnews.com', why: 'list', exactHost: true, article: '^/news/\\d{10,}' },   // 파이낸셜뉴스
+  { url: 'news.kbs.co.kr', why: 'list', exactHost: true, article: 'view\\.do\\?.*ncd=' },   // KBS /news/pc/view/view.do?ncd=
+  { url: 'imnews.imbc.com', why: 'list', exactHost: true, article: '/(article|original)/.*\\d+_\\d+\\.html' },   // MBC(엠빅 · 14F 영상 /original/…/<번호>_<번호>.html 도 짧은 글 본문 있음, 11-27) — /news/2026/<칸>/article/<번호>_<번호>.html
+  { url: 'news.sbs.co.kr', why: 'list', exactHost: true, article: 'endPage\\.do\\?.*news_?[iI]d=' },   // SBS /news/endPage.do?news_id=
+  { url: 'ytn.co.kr', why: 'list', exactHost: true, article: '^/_[a-z]n/\\d+_\\d+|view\\.php' },   // YTN /_ln/<칸>_<번호>(옛 /_sn/ 등)
+  { url: 'news.jtbc.co.kr', why: 'list', exactHost: true, article: '^/article/[A-Z]{2}\\d+' },   // JTBC /article/NB…
+  { url: 'nocutnews.co.kr', why: 'list', exactHost: true, article: '^/news/\\d+' },   // 노컷뉴스
+  { url: 'ohmynews.com', why: 'list', exactHost: true, article: '[?&]CNTN_CD=' },   // 오마이뉴스 at_pg.aspx?CNTN_CD=
+  { url: 'pressian.com', why: 'list', exactHost: true, article: '^/pages/articles/\\d+' },   // 프레시안
+  { url: 'mediatoday.co.kr', why: 'list', exactHost: true, article: 'articleView\\.html\\?idxno=' },   // 미디어오늘
+  { url: 'sisain.co.kr', why: 'list', exactHost: true, article: 'articleView\\.html\\?idxno=' },   // 시사IN
+  { url: 'etnews.com', why: 'list', exactHost: true, article: '^/\\d{14}' },   // 전자신문 /<14자리>
+  { url: 'm.etnews.com', why: 'list', exactHost: true, article: '^/\\d{14}' },   // 전자신문 모바일(예상)
+  { url: 'inews24.com', why: 'list', exactHost: true, article: '^/(v|view)/\\d+' },   // 아이뉴스24 /v/ · /view/
+  { url: 'm.inews24.com', why: 'list', exactHost: true, article: '^/(v|view)/\\d+' },   // 아이뉴스24 모바일 /v/
+  { url: 'bloter.net', why: 'list', exactHost: true, article: 'articleView\\.html\\?idxno=' },   // 블로터
+  { url: 'dt.co.kr', why: 'list', exactHost: true, article: '^/article/\\d+' },   // 디지털타임스
+  { url: 'techm.kr', why: 'list', exactHost: true, article: 'articleView\\.html\\?idxno=' },   // 테크M(블로터와 같은 뉴스 프로그램, 예상)
+  { url: 'boannews.com', why: 'list', exactHost: true, article: 'articleView\\.html\\?idxno=' },   // 보안뉴스
+  { url: 'munhwa.com', why: 'list', exactHost: true, article: '/article/\\d+' },   // 문화일보 /article/<번호>(11-26 서현 확인 — /society · /video 가 기록되던 것)
+  // 네이버 블로그 섹션(section.blog.naver.com): 블로그 홈 · 주제별 글 · 검색 = 전부 글 목록(11-26 서현 "네이버 블로그 본문만").
+  //   글은 blog.naver.com · m.blog.naver.com 이라 안 걸림. 검색 화면은 위 search 줄이 먼저 걸려 "검색 결과 화면"으로 보인다.
+  { url: 'section.blog.naver.com', why: 'list', exactHost: true },
+  // 네이버 블로그 글쓴이별 홈(blog.naver.com/<아이디>) · 카테고리 목록(PostList)은 막지 않는다(11-30 서현 "글을 읽었는데 기록이 안 되는 게
+  //   훨씬 치명적 — 홈이 이상하게 기록돼도 넘어간다"): 블로그마다 홈 · 목록에 최신 글 본문을 통째로 띄우는 구성이 많다(blog.naver.com/ba4040).
+  // JTBC 영상 플레이어(vod.jtbc.co.kr/player/clip/…): 본문 글 없는 동영상 화면, 본문 추출도 안 됨(11-26 서현).
+  { url: 'vod.jtbc.co.kr', why: 'video', exactHost: true },
+  // 네이버 언론사 홈(media.naver.com/press/<번호>?sid=…): 언론사별 기사 목록 + 무한 스크롤(11-27 서현). 기사는 n.news.naver.com 이라
+  //   보통 안 걸림. 혹시 이 도메인에 기사 주소가 있어도 기록되게 /article/ 은 기사 모양으로 둔다(예상 — 앱 브라우저가 네이버를 못 엶).
+  { url: 'media.naver.com', why: 'list', exactHost: true, article: '/article/' },
+  // 네이버 쇼츠(m.naver.com/shorts/?seedMediaId=…): 짧은 영상 화면(11-27 서현). 그 아래 주소까지. m.naver.com 의 다른 화면은 그대로.
+  { url: 'm.naver.com/shorts', why: 'video' },
+  // 네이버 스포츠(11-27 서현 "m.sports.naver.com/volleyball/index 같은 화면도 목록"): 종목별 첫 화면 · 목록 · 일정 · 기록 화면.
+  //   기사는 /<종목>/article/<언론사>/<번호> 꼴(예상 — 앱 브라우저가 네이버를 못 엶) → /article/ 이 아니면 글 목록 화면. 모바일 · PC.
+  { url: 'm.sports.naver.com', why: 'list', exactHost: true, article: '/article/' },
+  { url: 'sports.naver.com', why: 'list', exactHost: true, article: '/article/' },
+  { url: 'news.naver.com', why: 'list', exactHost: true, article: 'read\\.naver|/article/' },   // 네이버 뉴스 섹션 · 랭킹(기사는 n.news.naver.com, 앱 브라우저가 못 엶 = 예상)
+  { url: 'n.news.naver.com', why: 'list', exactHost: true, article: '/article/' },   // 네이버 뉴스 기사 /article/ · /mnews/article/(예상)
+  { url: 'm.news.naver.com', why: 'list', exactHost: true, article: 'read\\.naver|/article/' },   // 네이버 뉴스 모바일(예상)
+  { url: 'news.daum.net', why: 'list', exactHost: true, article: '^/v/\\d+' },   // 다음 뉴스 섹션(기사는 v.daum.net, 예상)
+  { url: 'v.daum.net', why: 'list', exactHost: true, article: '^/v/\\d+' },   // 다음 뉴스 기사(예상)
   { url: 'section.cafe.naver.com/ca-fe/home', why: 'home', exact: true },   // 카페 홈(11-26 서현). 그 아래 검색은 위 search 줄
   // 카페 홈은 주소가 여럿(11-26 서현): PC cafe.naver.com/ca-fe/home · 모바일 m.cafe.naver.com/ca-fe/ (글이 끝없이 붙는 피드).
   //   카페 글 주소(…/ca-fe/web/cafes/…/articles/… · cafe.naver.com/<카페>/<번호>)는 그대로 기록. /home · 맨 앞 주소는 예상으로 같이.
@@ -142,9 +314,13 @@ const NO_RECORD_SITES = [
 //   quiet = 화면 아래 알림을 안 띄움(아이콘 회색 · 팝업 · 패널은 그대로). 검색은 하루에 수십 번이라 매번 뜨면 방해(#80).
 const SKIP_TEXT = {
   search: { label: '검색 결과 화면', head: '검색 결과 화면은 기록하지 않아요', note: '본문이 없는 검색 결과 화면은 기록하지 않아요. 글을 열면 다시 기록돼요', quiet: true },
-  list: { label: '글 목록 화면', head: '글 목록 화면은 기록하지 않아요', note: '본문이 없는 게시판 목록은 기록하지 않아요. 글을 열면 다시 기록돼요', quiet: true },
+  login: { label: '로그인 · 회원가입 화면', head: '로그인 · 회원가입 화면은 기록하지 않아요', note: '개인정보가 보일 수 있는 로그인 · 회원가입 화면은 기록하지 않아요. 다른 화면으로 가면 다시 기록돼요', quiet: true },
+  chat: { label: '대화 화면', head: '대화 화면은 기록하지 않아요', note: '다른 사람과 주고받는 메시지가 보이는 화면은 기록하지 않아요. 다른 화면으로 가면 다시 기록돼요', quiet: true },
+  video: { label: '영상 화면', head: '영상 화면은 기록하지 않아요', note: '본문 글이 없는 동영상 화면은 기록하지 않아요. 글을 열면 다시 기록돼요', quiet: true },
+  list: { label: '글 목록 화면', head: '글 목록 화면은 기록하지 않아요', note: '본문이 없는 글 목록 화면(게시판 · 기사 목록)은 기록하지 않아요. 글을 열면 다시 기록돼요', quiet: true },
   home: { label: '포털 첫 화면', head: '첫 화면은 기록하지 않아요', note: '본문이 없는 첫 화면은 기록하지 않아요. 글을 열면 다시 기록돼요', quiet: true },
   infinite: { label: '무한 스크롤 사이트', head: '이 사이트는 기록할 수 없어요', note: '읽는 동안 다음 글이 끝없이 이어 붙는 사이트예요' },
+  edit: { label: '글쓰기 · 관리 화면', head: '글쓰기 · 관리 화면은 기록하지 않아요', note: '내가 쓰는 중인 글이나 블로그 설정이 보이는 화면은 기록하지 않아요. 다른 화면으로 가면 다시 기록돼요', quiet: true },
   excluded: { label: '수집 제외 사이트', head: '이 사이트는 기록하지 않아요', note: '웹 설정에서 수집 제외로 지정한 사이트예요' },
 };
 const ICON = (off) => ({ 16: `icons/icon16${off}.png`, 32: `icons/icon32${off}.png`, 48: `icons/icon48${off}.png`, 128: `icons/icon128${off}.png` });
@@ -523,6 +699,9 @@ const handlers = {
 
   // 기록 안 할 주소에 걸렸다 / 풀렸다 (#49). 탭이 판정해 보낸다(rule = 규칙 url, null = 안 걸림). 주소는 안 받는다.
   async skip(m, sender) {
+    // 크롬이 미리 열어 둔 화면(주소창에 치는 동안 검색 결과 · 다음 글을 뒤에서 미리 띄움)도 같은 탭 번호로 알려 온다(11-30 서현 실측 —
+    //   멀쩡한 블로그 글 탭이 "검색 결과 화면" 회색, 예상 원인). 지금 보이는 문서가 아니면 무시 — 그 화면이 실제로 뜨면 11-session 이 다시 알린다.
+    if (sender.documentLifecycle && sender.documentLifecycle !== 'active') return { ok: true, ignored: sender.documentLifecycle };
     const tabId = sender.tab ? sender.tab.id : null;
     const rule = (m && m.rule) || null;
     let changed = false;

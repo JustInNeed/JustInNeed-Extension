@@ -159,6 +159,16 @@
   //   넣으면 노션류 사이트가 통째로 빠진다.
   const WIDGET_ROLES = new Set(['searchbox', 'combobox', 'spinbutton']);
 
+  // aria-hidden 인데 화면에 보이는 본문 칸 (#86) — 사이트가 스크린리더용 사본을 따로 두고 화면 칸을 aria-hidden 으로 감춘 곳.
+  //   Claude Code(claude.ai/code/…): 답 · 도구 실행 칸 [data-transcript-engine-root] 이 전부 aria-hidden="true" 라 대화가 통째로 빠져
+  //   유닛 0개였다(서현 저장본, jsdom: 11칸 중 11칸). 내 질문 줄 [data-testid="transcript-row"] 도 aria-hidden(읽기용 사본은 .sr-only
+  //   "입력 내용: …" — AD_WIDGETS 에서 뺌). 그 사이트 · 그 칸만 aria-hidden 을 보지 않는다. 안쪽의 다른 aria-hidden 은 그대로 뺀다.
+  const ARIA_SHOWN = [{ host: /^claude\.ai$/, sel: '[data-transcript-engine-root], [data-testid="transcript-row"]' }];
+  function ariaShown(el) {
+    const r = ARIA_SHOWN.find(x => x.host.test(location.hostname));
+    return !!(r && el.matches && el.matches(r.sel));
+  }
+
   function isExcluded(el) {
     if (!el || el.nodeType !== 1) return false;
     if (el.getAttribute) {
@@ -195,7 +205,33 @@
   const AD_WIDGETS = '.gliaplayer-container, [data-area-name="플로팅추천영역"], [id^="svcad_"], .sharedaddy, #jp-relatedposts, ' +
     '.cite-accessibility-label, sc-shared-material-rich-tooltip, .hidden2, [id^="ps-video-slot-"], ' +
     'div:has(> a[href="/RecentChanges"]):has(a[href^="/w/"]), ul:has(> li > a[href^="/Go?q="]), ' +
-    'article div.linkNews, p.imgsell, [id^="adpnut_"], .article_body > .article_ad, .article_body > .article_ad2';
+    'article div.linkNews, p.imgsell, [id^="adpnut_"], .article_body > .article_ad, .article_body > .article_ad2, ' +
+    '[data-section-log="콘텐츠 QR 배너"], [data-rail-chat-transcript] .sr-only, [data-rail-chat-transcript] .katex-mathml semantics > :not(annotation), ' +
+    '[data-testid="transcript-sizer"] .sr-only, [data-testid="transcript-sizer"] [data-testid$="message-actions"], ' +
+    '[data-testid="transcript-sizer"] [data-testid="file-thumbnail"], chat-window #chat-history .cdk-visually-hidden, ' +
+    '._assistant-message [class*="AssistantMessageDefaultLayout_supporter"], div:has(> ._assistant-message) p[color="text_tertiary"], ' +
+    'div:has(> ._assistant-message) p[color="text_secondary"], [data-pplx-citation], .group\\/user-bubble span.select-none, ' +
+    'main a[href*="/session/"]:has(> div.ring-soft)';
+  // 뤼튼(#86, 11-30 서현 저장본): div:has(> ._assistant-message) = 대화 칸(SITE_ROOTS 뤼튼 루트). …supporter = 답마다 붙는 이름 "뤼튼"
+  //   (두 벌), p[color="text_tertiary"] = 질문 · 답 시간("오전 1:38"), p[color="text_secondary"] = 날짜 줄("2026년 11월 30일") · 이름.
+  // Perplexity(#86): [data-pplx-citation] = 답 속 출처 칩("perplexity+1" · "help.openai" — 사이트 이름 · 개수라 글 사이에 끼었다).
+  //   .group/user-bubble span.select-none = 질문 옆 시간(마우스를 올려야 보임). main a[href*="/session/"]:has(> div.ring-soft) = 맨 위
+  //   "다음에서 이어짐" 카드(앞 대화로 가는 링크 + 앞 대화 첫 질문 — 이 대화 첫 질문과 겹쳐 두 번 나왔다). 전역 선택자라
+  //   카드 테두리 이름(ring-soft)까지 맞아야 뺀다 — 다른 사이트 /session/ 링크 카드는 안 건드림(검토 11-30).
+  // Gemini(#86): chat-window #chat-history = 대화 칸(SITE_ROOTS Gemini 루트). 안의 .cdk-visually-hidden = 스크린리더 전용 제목
+  //   ("말씀하신 내용" · "Gemini의 응답") — 화면엔 안 보이는데 질문 유닛 앞에 붙었다(저장본 jsdom).
+  // Claude(#86): [data-testid="transcript-sizer"] = 대화 칸(SITE_ROOTS Claude 루트). 안의 .sr-only = 스크린리더 전용 제목
+  //   ("입력 내용: …" · "Claude 응답: …" — 메시지 글을 한 번 더 담아 두 벌이 됐다) · "로딩 중...".
+  //   …message-actions = 질문 · 답 아래 단추 줄의 날짜("그저께"). file-thumbnail = 첨부 파일 칸(파일 이름 "스크린샷 ….png"). 저장본 jsdom.
+  // ChatGPT(#86): [data-rail-chat-transcript] .sr-only = 대화 칸(SITE_ROOTS ChatGPT 루트) 안 스크린리더 전용 글 — 턴마다 제목
+  //   h4.sr-only("내가 한 말: 나" · "ChatGPT 답변: ChatGPT")와 "이전 메시지 불러오는 중…". 화면엔 안 그려지는데 대화 유닛 글이 됐다(저장본 jsdom).
+  //   [data-rail-chat-transcript] .katex-mathml semantics > :not(annotation) = 수식(KaTeX)의 숨은 읽기용 평문 수식. 화면 수식 칸(.katex-html)은
+  //   aria-hidden 이라 원래 빠지고, 읽기용 칸(.katex-mathml)의 평문 수식 + TeX 원문(annotation) 두 벌이 기록돼 "2+3=52+3=5" 가 됐다.
+  //   평문은 위 · 아래첨자가 납작해져("a^nb^n" → "anbn") 뜻이 사라지므로 평문을 빼고 TeX 원문 한 벌을 남긴다
+  //   (11-27 서현 "TeX 원문으로 — 기록은 LLM 이 가공하니 내용 보존이 중요"). 대화 칸 안만 — 다른 사이트 수식은 그대로.
+  // 토스뱅크(#86, 11-27 서현 "QR 띠도 빼 줘"): [data-section-log="콘텐츠 QR 배너"] = 화면 아래 떠 있는(position:fixed) "토스 앱에서
+  //   자세히 알아보기 · 휴대전화로 QR 코드를 스캔하면 …" 띠. 스크롤해도 늘 같은 자리라 매 틱 vis 에 들어가고 본문 끝 유닛이 됐다
+  //   (서현 패널, 앱 브라우저로 이름 확인). css-… 클래스는 뒤섞인 글자라 사이트가 붙인 기록용 이름으로 잡는다.
   // 뉴시스(#80, 11-23 서현 "이 시간 핫뉴스 같은 걸 못 걸러서 아쉬움"): 페이지가 열린 뒤 스크립트가 끼워 넣는 칸 셋.
   //   article div.linkNews = 모바일(mobile.newsis.com) "이시간 핫뉴스" 목록(기사 5개 + 광고 iframe). 기사 글 칸 div.article
   //     한가운데에 끼어 본문 문단 사이 유닛이 됐다. 기사 칸 밖의 관련기사 목록(모바일 div.linkNews.newStyle2 · PC ul.linkNews)은 안 걸림.
@@ -227,6 +263,25 @@
     //   CSS 모듈 이름 끝의 뒤섞인 글자(__DLY4g)는 바뀔 수 있어 앞부분으로 잡는다.
     { host: /(^|\.)geeksforgeeks\.org$/, sel: '[class*="LeftbarDropDown_linksWithDropDownContainer__dropdownContent"]',
       name: 'geeksforgeeks 접힌 목록' },
+    // 토스뱅크(#86, 11-27 서현 패널 — 상품 화면 아래에 vis 상자가 겹겹이): 상품안내 · 금리정보 · 이용안내 · 기타사항 펼침 칸의
+    //   내용 칸이 접혀 있을 때 높이 0 · overflow:hidden · opacity 0(앱 브라우저 확인, 나눠모으기 통장 5칸 · 통장 화면도 같은 구조) —
+    //   안 보이는 글이 아래 칸 자리에 vis 로 찍혔다. 펼치면 li 클래스가 open-toggle 로 바뀌고 칸이 커져(796px) 그대로 나온다.
+    //   css-… 이름은 바뀔 수 있어 li 클래스(closed-toggle · open-toggle)와 제목 칸(.title)이 아닌 형제로 잡는다.
+    { host: /(^|\.)tossbank\.com$/, sel: 'li.closed-toggle > div:not(.title), li.open-toggle > div:not(.title)',
+      name: '토스뱅크 접힌 안내 칸' },
+    // ChatGPT(#86, 11-27 서현 패널 — 답변 위에 앞쪽 유닛 상자가 세로로 길게): 긴 질문 말풍선은 19줄만 보이고 나머지를 접는다
+    //   (.bg-user-message 안 .overflow-hidden 칸에 style max-height: 19lh, "더 보기"로 펼침 — 서현 저장본 "이상한 박스 채팅" 8184자 질문).
+    //   접힌 뒷부분(코드 블록 · 문단)이 말풍선 아래 답변 자리로 이어져 vis 에 겹쳤다. 짧은 질문엔 이 style 이 없어(저장본 4개) 안 걸림.
+    //   펼치면 칸이 커져 그대로 나온다(예상). 글 자체(스트림 · 유닛)는 그대로 — 접힌 질문도 기록됨.
+    { host: /(^|\.)chatgpt\.com$/, sel: '.bg-user-message .overflow-hidden[style*="max-height"]', name: 'ChatGPT 접힌 긴 질문' },
+    // Gemini(#86, 11-30 서현 "대화창이 길어지면 접는데 접힌 글자까지 vis 에"): 긴 질문은 4줄만 보이고 접힌다(.query-text.collapsed ·
+    //   "펼치기" 단추, 저장본). 접힌 칸 대신 바깥 말풍선으로 자른다 — 어느 안쪽 칸이 자르든 보이는 글은 말풍선 안이라, 펼쳤을 때도 그대로 다 나온다.
+    { host: /^gemini\.google\.com$/, sel: 'user-query .user-query-bubble-with-background', name: 'Gemini 접힌 긴 질문' },
+    // Claude(#86, 11-30 서현 "클로드도 그러니?"): 긴 질문은 접힌다(접는 칸 max-h-[var(--user-message-fold,300px)] · overflow-hidden,
+    //   저장본엔 접힌 질문이 없어 접힌 모양은 예상). 같은 이유로 질문 말풍선(.group/bubble, 질문마다 하나 — 저장본 5개 · 답 안엔 없음)으로 자른다.
+    { host: /^claude\.ai$/, sel: '[data-testid="transcript-sizer"] .group\\/bubble', name: 'Claude 접힌 긴 질문' },
+    // Perplexity(#86): 긴 질문은 144px 에서 접힌다(max-h-[144px] overflow-hidden, 저장본). 질문 말풍선으로 자른다.
+    { host: /(^|\.)perplexity\.ai$/, sel: '.group\\/user-bubble', name: 'Perplexity 접힌 긴 질문' },
   ];
   // 노드를 자르는 칸 (그 사이트에 지정이 없거나 칸 밖이면 null)
   function visClipOf(node) {
@@ -245,6 +300,9 @@
   const SHADOW_READ = [
     // .interactive-example = "시도해 보기" 가 가져다 쓰는 숨은 원본 코드 칸(화면엔 안 그려짐, 브라우저 실측) → 안 읽음.
     { host: /(^|\.)developer\.mozilla\.org$/, sel: 'mdn-code-example:not(.interactive-example)', name: 'MDN 코드 칸' },
+    // Claude(#86, 11-30 서현 "AI 가 보내주는 코드가 본문에 안 걸림"): 답 속 코드 칸 = <diffs-container> 의 shadow 안 <pre>
+    //   (저장본: 칸 4개, 안은 PRE · CODE · DIV · SPAN 뿐 — 줄 번호 · 단추 없음). 복사 단추는 shadow 밖이라 그대로 빠진다.
+    { host: /^claude\.ai$/, sel: 'diffs-container', name: 'Claude 코드 칸' },
   ];
   let shadowHosts = [];      // 마지막으로 커밋한 스트림에서 안을 읽은 칸들 (3-hittest 커서 · 오버레이)
   const shadowRule = () => SHADOW_READ.find(r => r.host.test(location.hostname)) || null;
@@ -264,7 +322,7 @@
     if (SKIP_TAGS.has(el.tagName)) return NodeFilter.FILTER_REJECT;
     if (el.id === CFG.PANEL_ID) return NodeFilter.FILTER_REJECT;
     if (el.matches && el.matches(AD_WIDGETS)) return NodeFilter.FILTER_REJECT;   // #51 · #53
-    if (el.getAttribute && el.getAttribute('aria-hidden') === 'true')
+    if (el.getAttribute && el.getAttribute('aria-hidden') === 'true' && !ariaShown(el))
       return NodeFilter.FILTER_REJECT;
     if (isExcluded(el)) return NodeFilter.FILTER_REJECT;   // [0-5]
     return NodeFilter.FILTER_SKIP;
@@ -304,17 +362,20 @@
 
   // [tag, id, class, role] — 조각 path(2-units) 와 meta.root 가 같이 쓴다 (감사 §8-4).
   //   class 는 getAttribute 로 읽는다 (SVG 의 className 은 문자열이 아님).
+  //   id 도 getAttribute 로 (11-27 서현 오류 — 에브리타임 로그인 <form> 안에 name="id" 입력칸이 있으면 form.id 가 글자가 아니라
+  //   그 입력칸이라 .slice 가 없어 스캔이 통째로 멈췄다. 보통 요소는 el.id 와 같은 글자라 기록 값 그대로).
   //   해시 클래스명도 그대로 남긴다. 해석은 백엔드.
   function attrs(el) {
     if (!el || el.nodeType !== 1) return null;
     const cls = (el.getAttribute('class') || '').replace(/\s+/g, ' ').trim();
-    return [el.tagName, (el.id || '').slice(0, 40), cls.slice(0, 80),
+    return [el.tagName, (el.getAttribute('id') || '').slice(0, 40), cls.slice(0, 80),
       (el.getAttribute('role') || '').trim()];
   }
 
   function describe(el) {
     const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/)[0] : '';
-    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : '');
+    const id = el.getAttribute('id');   // form.id 는 name="id" 입력칸일 수 있음(위 attrs)
+    return el.tagName.toLowerCase() + (id ? '#' + id : '') + (cls ? '.' + cls : '');
   }
 
   // 알려진 플랫폼의 본문 컨테이너 — 글자 수 문턱 없이 루트로 쓴다.
@@ -351,6 +412,10 @@
     //   보안 리포트 · 생활 속 보안) + 옆 칸(aside — 원래 빠짐). 이 칸을 루트로 하되 judge = 본문 판정은 그대로 한다
     //   — 본문 칸은 SITE_BOXES 보안뉴스 줄.
     { host: /(^|\.)boannews\.com$/, sel: 'div.article-view-container', judge: true },
+    // JTBC 뉴스 기사(#86, 11-27 서현 승인): article · main 태그가 없어 2) 폴백이 기사 본문 칸을 품지 않는 칸을 고를 수 있었다
+    //   (서현 실측 "저작권 공지글밖에 못 잡음"). 본문 칸 div#ijam_content 를 루트로 — 제목 · 기자 · 좋아요 · 댓글 · 추천 콘텐츠는
+    //   기록 밖(네이버 블로그 본문 칸과 같은 방식). judge = 칸 안 광고 자리는 SITE_BOXES JTBC 줄 skip 으로 noise.
+    { host: /^news\.jtbc\.co\.kr$/, sel: '[id="ijam_content"]', judge: true },
     // 네이버 카페 PC(#80, 11-26 서현 "옆에 쓸데없는 메뉴가 본문처럼 나와 · 본문 글자가 안 잡힘"): 글 화면 = 바깥 페이지
     //   (왼쪽 메뉴 · 카페 정보 · 게시판 목록) 안에 본문 창 iframe#cafe_main(cafe.naver.com/ca-fe/cafes/…/articles/…).
     //   본문 창은 위 .se-main-container 줄로 본문을 잘 찾는데(jsdom: 유닛 2 · 240자 = 본문 전부), 바깥 메뉴가 유닛이 더 많아
@@ -358,7 +423,29 @@
     //   shell = 바깥 페이지가 물러난다: 본문 창 iframe 자체를 루트로 → 스트림이 비어 유닛 0개 → 후보에서 빠지고, 본문 창이 늦게
     //   뜨면 네이버 블로그 PC 와 같은 다시 뽑기(6-frames reelect)로 잡힌다. 본문 창 안에는 이 iframe 이 없어 안 걸린다.
     //   카페 PC 주소에만(블로그 · 모바일 카페 m.cafe 는 안 걸림).
-    { host: /^cafe\.naver\.com$/, sel: 'iframe#cafe_main', shell: true }];
+    { host: /^cafe\.naver\.com$/, sel: 'iframe#cafe_main', shell: true },
+    // ChatGPT(#86, 11-27 서현 "대화내역만 본문처럼 · 대화 1칸만 본문으로 잡힘"): <article> 이 없고 <main> 이 여러 개 —
+    //   첫 main 은 숨은 새 대화 화면(37자)이라 1) 에서 떨어지고 2) 폴백이 답변 하나(가장 긴 칸)를 골랐다(서현 저장본 3개, jsdom).
+    //   전에 연 대화도 display:none 으로 남아 있어(data-app-shell-active-page="false") 보이는 페이지 안의 대화 칸
+    //   [data-rail-chat-transcript="true"] 를 루트로 — 질문 · 답 전부, 왼쪽 목록 · 입력칸 · 제목 줄은 밖. 판정 없음(루트 전체 = 본문).
+    //   칸 안 스크린리더 전용 글("내가 한 말:" · "ChatGPT 답변:" · "이전 메시지 불러오는 중…")은 AD_WIDGETS 에서 뺀다.
+    //   한계: 긴 대화는 위로 스크롤할 때 앞 메시지를 불러와 붙인다 — 그때 재스캔(예상).
+    { host: /(^|\.)chatgpt\.com$/, sel: '[data-app-shell-active-page="true"] [data-rail-chat-transcript="true"]' },
+    // Claude(#86, 11-29 서현 "내 말이랑 AI 말 전체 대화가 하나의 본문처럼"): 판정이 답 하나(div.flex)를 골라 내 질문은 noise 였다.
+    //   채팅(claude.ai/chat/…) · Claude Code(claude.ai/code/…) 둘 다 대화 칸이 [data-testid="transcript-sizer"] —
+    //   질문 · 답 전부, 왼쪽 목록 · 입력칸 · 안내 문구는 밖(서현 저장본 3개, jsdom). 판정 없음(루트 전체 = 본문).
+    { host: /^claude\.ai$/, sel: '[data-testid="transcript-sizer"]' },
+    // Gemini(#86, 11-30 서현 "본문이 잘 나올 때도 있고 아닐 때도"): 판정이 왼쪽 메뉴(노트북 · 대화 목록)까지 든 <main> 을 고르기도 했다.
+    //   대화 칸 = chat-window 안 #chat-history (질문 user-query · 답 model-response 전부, 서현 저장본). 판정 없음(루트 전체 = 본문).
+    { host: /^gemini\.google\.com$/, sel: 'chat-window #chat-history' },
+    // 홍익대(#86, 11-30 서현 "공지사항 게시판 — 목록은 빼고 본문만 제대로"): 학교 · 학과 사이트 게시판 글 화면(?mode=view&articleNo=)이
+    //   폴백으로 페이지 전체(div.wrap — 메뉴 · 이전글 · 다음글 포함)를 골랐다(jsdom, 학과 공지 · 학교 뉴스). 글 칸 = .bn-view-common 안
+    //   .b-main-box (제목 · 작성자 · 날짜 · 본문, 이전글 · 다음글 칸 .b-pager-box 는 밖). judge = 공유 단추 줄 등은 판정으로 noise.
+    { host: /(^|\.)hongik\.ac\.kr$/, sel: '.bn-view-common .b-main-box', judge: true },
+    // 뤼튼(#86, 11-30 서현 저장본): 폴백이 페이지 전체(div#__next — 위 메뉴 "홈 · 도구 · 혜택" · 로그인 단추 · 입력칸)를 골랐다.
+    //   대화 칸 = 답(._assistant-message)들의 부모 — 질문 · 답 · 날짜 줄이 차례로 든 칸. 판정 없음(루트 전체 = 본문).
+    //   (Perplexity 는 <main> 이 대화 칸이라 지정 없이 맞게 잡힌다 — 저장본 jsdom.)
+    { host: /(^|\.)wrtn\.ai$/, sel: 'div:has(> ._assistant-message)' }];
   const NOTION_BLOCK = '[data-block-id]';
   let useWalls = false;                 // 지금 루트의 벽 블록 선택자 | false (findContentRoot 가 정함)
 
@@ -704,6 +791,17 @@
     //   PC(www.newsis.com)는 SITE_ROOTS 지정 루트(판정 없음, 전부 본문)라 이 줄과 상관없다 — 모바일 주소만.
     { host: /^mobile\.newsis\.com$/, name: '뉴시스 모바일',
       sel: '[id="cont"] > article > .summury, [id="cont"] > article > .thum, [id="cont"] > article > div.article' },
+    // JTBC 뉴스 기사(#86, news.jtbc.co.kr/article/…): 기사 문단이 <p> 가 아니라 <span> 이라 Readability 가 본문 칸을 못 찾고
+    //   아래 저작권 · 회사 정보 쪽을 골랐다(11-27 서현, 속보처럼 짧은 기사에서 눈에 띔). 본문 칸 div#ijam_content(사진 설명 · 문단)만
+    //   상자로 — 앱 브라우저로 기사 2개 확인(같은 이름). 칸 안 광고 자리(div.set_contents_image_ad "ADVERTISEMENT")는 뺀다.
+    //   루트도 이 칸(SITE_ROOTS JTBC 줄, 11-27 서현 승인) — 칸 밖은 기록 안 됨. 저장본이 없어 jsdom 은 못 함(화면은 스크립트가 그림) → 서현 실측.
+    { host: /^news\.jtbc\.co\.kr$/, name: 'JTBC', sel: '[id="ijam_content"]', skip: '.set_contents_image_ad' },
+    // 다음 뉴스 기사(#86, v.daum.net/v/…): Readability 가 기사 바깥 큰 칸(div.main-content)을 골라 제목 · 기자 · 날짜 · 도구 줄
+    //   (요약보기 · 음성 · 번역 · 글자 크기) · Copyright 줄 · 감정 표시 · "○○에서 직접 확인하세요" 관련 기사 목록까지 본문이었다
+    //   (11-26 서현). 기사 칸 div.news_view 안 요약(strong.summary_view — 서현 "이대로") · 본문 칸(div.article_view)만 상자로.
+    //   제목 · 기자 · 날짜는 noise(다른 사이트와 같은 공통 규칙). 언론사가 달라도 다음이 같은 틀로 보여 줌(jsdom 2개: 연합 · 기타).
+    { host: /^v\.daum\.net$/, name: '다음 뉴스',
+      sel: '.news_view > .summary_view, .news_view > .article_view' },
     // 보안뉴스(#80): 루트(SITE_ROOTS 보안뉴스 — 기사 영역 칸) 안에서 기사 글 칸 article#article-view-content-div 만 본문.
     //   도구 줄 · 저작권 · 키워드 · 기자 칸 · 댓글 · Editor's Pick · 보안 리포트 · 생활 속 보안은 noise.
     //   제목 · 분류 · 기자 줄은 <header> 안이고 옆 칸은 <aside> 라 원래 스트림에서 빠진다(SKIP_TAGS, 모든 사이트 공통 — 안 바꿈).

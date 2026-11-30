@@ -342,10 +342,28 @@
   }
 
   bus.on('scan:done', resync);
+  // 본문을 못 찾은 문서(로그인 화면 등 글자가 거의 없는 곳)는 scan:done 이 안 와서 위 합류가 없다 →
+  //   기록 안 할 주소인지 알리지 못해 아이콘이 회색이 안 됐다(#86, 탭을 오가야 visibilitychange 로 뒤늦게 됨).
+  //   첫 재시도 때 · 끝내 실패했을 때 주소만 맞춰 본다. 합류(start)는 하지 않는다 — 본문이 없으니.
+  function skipSync() {
+    return toBg({ rbc: 'hello' }).then((m) => {
+      if (!m) return;
+      applySession(m);
+      if (session.recording) skipCheck();
+    });
+  }
+  bus.on('scan:progress', (p) => { if (p && p.tries === 1) skipSync(); });
+  bus.on('scan:failed', skipSync);
   // 뒤로 가기 캐시(bfcache)에서 살아난 문서: 떠나 있는 동안 background 는 이 탭을 다른 문서로 봤다 → 처음부터 다시 알린다 (#49 검토)
   window.addEventListener('pageshow', (e) => {
     if (!e.persisted) return;
     skipSent = undefined;                                  // 합류 때 skipCheck 가 다시 알리고 알림도 띄운다
+    resync();
+  });
+  // 크롬이 미리 열어 둔 문서(prerender)가 실제 화면이 됨: 미리 열린 동안 보낸 skip 은 background 가 무시했다(bg-core skip) →
+  //   처음부터 다시 알린다(11-30, 멀쩡한 탭이 "검색 결과 화면" 회색이 된 일).
+  document.addEventListener('prerenderingchange', () => {
+    skipSent = undefined;
     resync();
   });
   document.addEventListener('visibilitychange', () => {

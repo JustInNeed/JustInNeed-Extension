@@ -207,6 +207,13 @@
   //     모든 사이트의 첫 화면 — 경로가 / 뿐 · ? 쿼리 없음 · #/ · #! 화면 이동 표시 없음(#top 같은 칸 이동은 첫 화면 그대로).
   //     /?p=123(워드프레스 기본 글 주소) · #/post/1(앱처럼 화면 바꾸는 사이트)은 글일 수 있어 안 건다.
   //     except = 첫 화면이 곧 글일 수 있는 도메인(정규식 글자) — 안 건다.
+  //   exactHost = 엔진 목록에만(#86): 도메인이 똑같을 때만(하위 도메인 X — 같은 신문사라도 biz. · sports. 는 주소 모양이 다름).
+  //   article = 엔진 목록에만(#86): 그 사이트의 "기사 주소 모양"(정규식 글자, 경로 + ?쿼리 에 맞춰 봄 — 기사 번호가 쿼리에 있는
+  //     사이트가 있음). 주소가 이 모양이 **아니면** 걸린다 = 메뉴로 들어가는 기사 목록 화면(아래 칸 · 2쪽 · 바뀐 메뉴까지).
+  //     맞춰 보는 경로는 끝 슬래시 그대로 · 대소문자 무시. 모양 글자가 틀려 RegExp 가 안 되면 안 건다(막지 않는 쪽).
+  //   seg = 엔진 목록에만(#86): url 과 상관없이 모든 사이트 — 주소 경로의 한 칸이 이 모양(정규식 글자, 대소문자 무시)이면 걸림.
+  //     로그인 · 회원가입 화면(/member/login.php · /users/sign_in · /join). 칸 **전체**가 맞아야 해서 /join-the-team 같은 글 주소는 안 걸림.
+  //     except = 안 거는 도메인(정규식 글자, home 과 같음) · exceptPath = 안 거는 경로 모양(정규식 글자, 대소문자 무시) — 위키 /wiki/Login · 문서 /docs/…/sign-in · 태그 /tag/login 같은 글 주소.
   //   돌려주는 것 = 처음 걸린 규칙 { url, why } | null
   // ==========================================================================
   function dec(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
@@ -218,6 +225,13 @@
     const host = u.hostname.toLowerCase().replace(/^www\.(?=[^.]+\.)/, '');
     const path = dec(u.pathname.replace(/\/+$/, ''));           // BE 표시형 경로는 입력 그대로(한글이 안 풀렸을 수 있음) → 둘 다 풀어서 비교
     for (const r of rules) {
+      if (r && r.seg) {
+        let re; try { re = new RegExp(r.seg, 'i'); } catch (e) { continue; }
+        if (r.except) { let ex; try { ex = new RegExp(r.except); } catch (e) { ex = null; } if (ex && ex.test(host)) continue; }
+        if (r.exceptPath) { let ep; try { ep = new RegExp(r.exceptPath, 'i'); } catch (e) { ep = null; } if (ep && ep.test(dec(u.pathname))) continue; }
+        if (u.pathname.split('/').some((x) => x && re.test(dec(x)))) return r;
+        continue;
+      }
       if (r && r.home) {
         if (path || u.search || /^#[!/]/.test(u.hash)) continue;
         if (r.except) { let re; try { re = new RegExp(r.except); } catch (e) { re = null; } if (re && re.test(host)) continue; }
@@ -230,10 +244,16 @@
       const h = rHost.toLowerCase();
       if (r.exact) {
         if (host !== h || path !== rPath.replace(/\/+$/, '')) continue;
+      } else if (r.exactHost) {
+        if (host !== h) continue;
       } else if (host !== h && !host.endsWith('.' + h)) continue;
       if (u.port !== rPort) continue;
       if (rPath && path !== rPath && !path.startsWith(rPath + '/')) continue;
       if (r.path) { let re; try { re = new RegExp(r.path); } catch (e) { continue; } if (!re.test(path)) continue; }
+      if (r.article) {                                         // 끝 슬래시를 지우지 않은 경로(/view/?id= 꼴) · 대소문자 무시(newsid= 등)
+        let re; try { re = new RegExp(r.article, 'i'); } catch (e) { continue; }
+        if (re.test(dec(u.pathname) + u.search)) continue;
+      }
       if (rQuery) {
         let all = true;
         new URLSearchParams(rQuery).forEach((v, k) => { if (!u.searchParams.getAll(k).includes(v)) all = false; });
