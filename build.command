@@ -24,7 +24,8 @@
 #   팀 zip 과 다른 점 = manifest `key` 를 뺀다(스토어는 key 가 있으면 안 받고 ID 를 스토어가 정함, 예상 — 첫 업로드 때 확인).
 #   main · 변경 없음 · origin/main 과 같음이면 제출용 build/store/justinneed-service-store-<숫자>-<MMDD>-<커밋>.zip,
 #   아니면(브랜치 · 변경 있음) 이름에 -draft 가 붙은 zip 을 만들고 "제출용 아님" 을 띄운다 — 첫 업로드로 스토어 ID 만 받을 때용.
-#   zip 안 검사는 팀 zip 과 같은 식(실패면 zip 을 지움). 팝업 "디버그 패널 보이기" 칸은 숨긴다(11-30 서현).
+#   zip 안 검사는 팀 zip 과 같은 식(실패면 zip 을 지움). 팝업 "디버그 패널 보이기" 칸 숨김 · 디버그 안내 문장 · "실사용" 표시 뺌(11-30 서현).
+#   같은 팝업에 key 를 그대로 둔 build/store-preview/ 도 만든다 = 크롬에 올려 스토어 캡처를 찍는 폴더(지금 ID 라 웹 · 서버와 연결됨).
 cd "$(dirname "$0")" || exit 1
 CORE=recorder-core
 DEV_API='http://localhost:8080'
@@ -151,6 +152,20 @@ store() {
   mkdir -p "$rel" || return 1
   rm -rf "${rel:?}/service"
   merge service "$rel/service" no-mark || { echo "service 합치기 실패" >&2; return 1; }
+  # 디버그 패널 켜는 칸을 숨긴다(11-30 서현 — 개발자용). 패널 기본값이 꺼짐이라 칸이 없으면 켤 길이 없다. 코드(8-overlay · 9-panel)는 그대로
+  swap "$rel/service/popup.html" '<label class="opt"><input type="checkbox" id="f-panel">' '<label class="opt" style="display:none"><input type="checkbox" id="f-panel">' ||
+    { rm -rf "${rel:?}/service"; echo "팝업 디버그 칸 숨기기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
+  swap "$rel/service/popup.html" '
+      파일로 남기려면 디버그 패널의 [내보내기]를 누르세요.' '' ||
+    { rm -rf "${rel:?}/service"; echo "팝업 '디버그 패널 [내보내기]' 안내 빼기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
+  # 팝업 머리의 "실사용" 표시(팀 안 말)를 뺀다(11-30 서현). 로컬 build/service 에는 그대로 — 버전 구분용
+  swap "$rel/service/popup.html" '
+    <span class="mode">실사용</span>' '' ||
+    { rm -rf "${rel:?}/service"; echo "팝업 '실사용' 표시 빼기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
+  # 미리 보기 폴더 = 스토어 zip 과 같은 팝업 · key 는 그대로(지금 ID — 운영 서버 · 웹과 연결됨). 스토어 캡처 찍기용(11-30 서현).
+  #   build/service 와 확장 ID 가 같아 둘 중 하나만 켤 것. 크롬 "압축해제된 확장 프로그램 로드" 에 build/store-preview 를 고른다
+  rm -rf build/store-preview && cp -R "$rel/service" build/store-preview ||
+    { rm -rf "${rel:?}/service"; echo "build/store-preview 만들기 실패" >&2; return 1; }
   python3 - "$rel/service/manifest.json" <<'PY3' || { rm -rf "${rel:?}/service"; echo "manifest 에서 key 빼기 실패" >&2; return 1; }
 import json, sys
 p = sys.argv[1]
@@ -159,12 +174,6 @@ if 'key' not in m: sys.exit("  service/manifest.json 에 key 가 없음 — 원�
 del m['key']
 open(p, 'w', encoding='utf-8').write(json.dumps(m, ensure_ascii=False, indent=2) + '\n')
 PY3
-  # 디버그 패널 켜는 칸을 숨긴다(11-30 서현 — 개발자용). 패널 기본값이 꺼짐이라 칸이 없으면 켤 길이 없다. 코드(8-overlay · 9-panel)는 그대로
-  swap "$rel/service/popup.html" '<label class="opt"><input type="checkbox" id="f-panel">' '<label class="opt" style="display:none"><input type="checkbox" id="f-panel">' ||
-    { rm -rf "${rel:?}/service"; echo "팝업 디버그 칸 숨기기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
-  swap "$rel/service/popup.html" '
-      파일로 남기려면 디버그 패널의 [내보내기]를 누르세요.' '' ||
-    { rm -rf "${rel:?}/service"; echo "팝업 '디버그 패널 [내보내기]' 안내 빼기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
   ver=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['version'])" "$rel/service/manifest.json") || { rm -rf "${rel:?}/service"; return 1; }
   if [ -n "$draft" ]; then
     z="$rel/justinneed-service-store-$ver-$day-$head-draft.zip"
@@ -206,6 +215,7 @@ check(bool(icons) and all(i in names for i in icons), f"아이콘 파일 있음:
 popup = f.read('popup.html').decode('utf-8')
 check('<label class="opt" style="display:none"><input type="checkbox" id="f-panel">' in popup, '팝업 "디버그 패널 보이기" 칸 숨김')
 check('디버그 패널' not in popup.replace('디버그 패널 보이기', ''), '팝업에 디버그 패널 안내 문장 없음')
+check('class="mode"' not in popup.split('</style>')[-1], '팝업 "실사용" 표시 없음')
 print(f"  · 크기 {os.path.getsize(z) / 1024:.0f}KB")
 sys.exit(0 if ok else 1)
 PY4
