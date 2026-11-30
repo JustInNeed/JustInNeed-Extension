@@ -24,7 +24,7 @@
 #   팀 zip 과 다른 점 = manifest `key` 를 뺀다(스토어는 key 가 있으면 안 받고 ID 를 스토어가 정함, 예상 — 첫 업로드 때 확인).
 #   main · 변경 없음 · origin/main 과 같음이면 제출용 build/store/justinneed-service-store-<숫자>-<MMDD>-<커밋>.zip,
 #   아니면(브랜치 · 변경 있음) 이름에 -draft 가 붙은 zip 을 만들고 "제출용 아님" 을 띄운다 — 첫 업로드로 스토어 ID 만 받을 때용.
-#   zip 안 검사는 팀 zip 과 같은 식(실패면 zip 을 지움).
+#   zip 안 검사는 팀 zip 과 같은 식(실패면 zip 을 지움). 팝업 "디버그 패널 보이기" 칸은 숨긴다(11-30 서현).
 cd "$(dirname "$0")" || exit 1
 CORE=recorder-core
 DEV_API='http://localhost:8080'
@@ -159,6 +159,9 @@ if 'key' not in m: sys.exit("  service/manifest.json 에 key 가 없음 — 원�
 del m['key']
 open(p, 'w', encoding='utf-8').write(json.dumps(m, ensure_ascii=False, indent=2) + '\n')
 PY3
+  # 디버그 패널 켜는 칸을 숨긴다(11-30 서현 — 개발자용). 패널 기본값이 꺼짐이라 칸이 없으면 켤 길이 없다. 코드(8-overlay · 9-panel)는 그대로
+  swap "$rel/service/popup.html" '<label class="opt"><input type="checkbox" id="f-panel">' '<label class="opt" style="display:none"><input type="checkbox" id="f-panel">' ||
+    { rm -rf "${rel:?}/service"; echo "팝업 디버그 칸 숨기기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
   ver=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['version'])" "$rel/service/manifest.json") || { rm -rf "${rel:?}/service"; return 1; }
   if [ -n "$draft" ]; then
     z="$rel/justinneed-service-store-$ver-$day-$head-draft.zip"
@@ -197,6 +200,8 @@ auth = f.read('bg-auth.js').decode('utf-8')
 check('const API_BASE = PROD_API;' in auth and 'const WEB_BASE = PROD_WEB;' in auth, 'bg-auth 운영 주소(시험 서버 아님)')
 icons = sorted(set(m.get('icons', {}).values()))
 check(bool(icons) and all(i in names for i in icons), f"아이콘 파일 있음: {icons}")
+popup = f.read('popup.html').decode('utf-8')
+check('<label class="opt" style="display:none"><input type="checkbox" id="f-panel">' in popup, '팝업 "디버그 패널 보이기" 칸 숨김')
 print(f"  · 크기 {os.path.getsize(z) / 1024:.0f}KB")
 sys.exit(0 if ok else 1)
 PY4
