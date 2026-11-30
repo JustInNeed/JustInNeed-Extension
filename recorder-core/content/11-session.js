@@ -360,6 +360,12 @@
     skipSent = undefined;                                  // 합류 때 skipCheck 가 다시 알리고 알림도 띄운다
     resync();
   });
+  // 크롬이 미리 열어 둔 문서(prerender)가 실제 화면이 됨: 미리 열린 동안 보낸 skip 은 background 가 무시했다(bg-core skip) →
+  //   처음부터 다시 알린다(11-30, 멀쩡한 탭이 "검색 결과 화면" 회색이 된 일).
+  document.addEventListener('prerenderingchange', () => {
+    skipSent = undefined;
+    resync();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     const want = toastWant;
