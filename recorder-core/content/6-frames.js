@@ -296,7 +296,9 @@
     const ms = Date.now() - at;
     if (m.no === scanNo && scanOpen) { scanBucket.push(Object.assign({}, m, { ms })); return; }
     // 마감 뒤 · 앞 시도의 답 (#93) — 뽑기에는 안 넣는다(앞 스캔의 늦은 답이 섞이지 않게). 화면에만.
+    //   replaced = 마감 전에 왔는데 그새 새 스캔이 시작돼 안 쓴 답(늦은 게 아님). 마감을 넘긴 답만 진짜 늦음.
     const late = { no: m.no, tag: m.tag, units: m.units, chars: m.chars, ms, limit: CFG.SCAN_COLLECT_MS,
+      replaced: ms < CFG.SCAN_COLLECT_MS,
       how: (m.root && m.root.how) || null, top: m.tag === TAG, host: hostOf(m.href) };
     lateLog.push(late);
     if (lateLog.length > 20) lateLog.shift();

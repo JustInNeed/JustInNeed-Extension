@@ -390,7 +390,7 @@ function checkDeadline() {
   ok(c && c.ms === 399 && a.done[1].limit === 400, '패널용 후보에 도착 399ms · 마감 400ms 가 실림');
   const b = run(401);
   ok(b.pick === 'top00', '본문 iframe 답이 401ms 에 오면 바깥 창을 고름(마감 규칙 그대로)');
-  ok(b.late.length === 1 && b.late[0].tag === 'main0' && b.late[0].ms === 401 && b.late[0].units === 10,
+  ok(b.late.length === 1 && b.late[0].tag === 'main0' && b.late[0].ms === 401 && b.late[0].units === 10 && !b.late[0].replaced,
     '마감 뒤 답은 scan:late 로 알림(본문 iframe · 401ms · 유닛 10)');
   const e = run(400);
   ok(e.pick === 'top00' && e.late.length === 1 && e.late[0].ms === 400, '정확히 400ms 에 온 답은 마감 뒤로 침');
@@ -400,6 +400,20 @@ function checkDeadline() {
   ok(r.pick === 'main0' && done && done.no === 2, '첫 시도엔 늦고 재시도에서 본문 iframe 을 고름');
   ok(done && done.late.length === 1 && done.late[0].no === 1 && done.late[0].ms === 401,
     '재시도로 끝난 scan:done 에 첫 시도의 늦은 답(스캔 #1 · 401ms)이 실림 — 패널에 남음');
+  // 스캔 #1 시작 10ms 뒤 새 스캔(자동) → #1 의 답(50ms)은 늦은 게 아니라 버려진 것
+  {
+    const clock = fakeClock();
+    const t = makeTab([{ tag: 'top00', units: 3, how: 'body' }, { tag: 'main0', parent: 0, units: 10, how: 'semantic' }],
+      { clock, collect: 400, retry: 2, delay: (k) => (k === 'top' ? 49 : 1) });
+    const t0 = clock.now();
+    t.top.RBC.frames.doScan();
+    clock.run(t0 + 10);
+    t.top.RBC.frames.doScan(true);
+    clock.run(t0 + 1000);
+    const late = t.top.log.filter((x) => x[0] === 'scan:late').map((x) => x[1]);
+    ok(late.length === 1 && late[0].no === 1 && late[0].replaced === true && t.top.RBC.frames.primaryTag() === 'main0',
+      '새 스캔이 시작돼 버린 답은 replaced(회색 "버려짐") · 새 스캔은 본문 iframe 을 고름');
+  }
 }
 
 (async () => {

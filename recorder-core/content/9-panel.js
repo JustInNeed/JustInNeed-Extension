@@ -582,9 +582,12 @@
   //   한 스캔 주기(재시도 포함) 동안 남는다 — 6-frames 가 scan:done 에 그 주기의 늦은 답을 다시 실어 준다. 새 주기에서 지워진다.
   bus.on('scan:late', (d) => { lates.push(d); drawElect(); });
   function drawElect() {
-    const rows = lates.slice(-5).map((d) =>
-      `<span style="color:#dc2626">⏰ 늦게 옴(스캔 #${Number(d.no)}): ${frameName(d)} · <b>${Number(d.ms)}ms</b> (마감 ${Number(d.limit)}ms) — ` +
-      `유닛 ${Number(d.units)} · 루트 ${esc(d.how || '없음')} · 그 뽑기에 안 들어감</span>`);
+    //   빨강 = 마감을 넘겨 온 답(진짜 늦음) · 회색 = 마감 전에 왔지만 그새 새 스캔이 시작돼 안 쓴 답(늦은 게 아님)
+    const rows = lates.slice(-5).map((d) => d.replaced
+      ? `<span style="color:#999">버려짐(스캔 #${Number(d.no)}): ${frameName(d)} · ${Number(d.ms)}ms — ` +
+        `유닛 ${Number(d.units)} · 새 스캔이 시작돼 안 씀(늦은 것 아님)</span>`
+      : `<span style="color:#dc2626">⏰ 늦게 옴(스캔 #${Number(d.no)}): ${frameName(d)} · <b>${Number(d.ms)}ms</b> (마감 ${Number(d.limit)}ms) — ` +
+        `유닛 ${Number(d.units)} · 루트 ${esc(d.how || '없음')} · 그 뽑기에 안 들어감</span>`);
     electHtml = (lastElect ? electLine(lastElect) : (rows.length ? '<b>primary 뽑기</b> 아직 없음' : '')) +
       (rows.length ? '<br>' + rows.join('<br>') : '');
     render();
