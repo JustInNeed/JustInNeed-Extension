@@ -90,7 +90,10 @@ async function scenario() {
   const sessionId = bg.state().sessionId;
   const pages = { pA: makePage('A'), pB: makePage('B') };
   const segs = [['pA', 'sA1', 1], ['pA', 'sA2', 2], ['pB', 'sB1', 3]];
-  const fullLog = [];                                  // 정답: 저장된 page 기록마다 전체 목록
+  // 정답 로그: 탭이 보낸 page 메시지 중 background 가 ok 로 받은 것마다 그때 전체 목록을 쓴 로그(옛 방식).
+  //   ok 인데 page 기록이 없으면 정답 쪽에만 넣는다 — 잘못 건너뛰면 결과(records 수 포함)가 달라져 잡힌다.
+  const baseLog = (await bg.readLog()).slice();
+  const seen = () => baseLog.reduce((n, x) => Math.max(n, x.seq + 1), 0);
   let wrote = 0, total = 0, flushN = {};
   const steps = STREAM ? 150 : 20 + pick(60);
   for (let i = 0; i < steps; i++) {
@@ -100,14 +103,17 @@ async function scenario() {
     const all = pg.list();
     if (rnd() < 0.05) bg = w.boot();                   // 서비스 워커 재시작
     if (rnd() < 0.05) w.failOnce();                    // 다음 저장 하나 실패
-    const before = (await bg.readLog()).reduce((n, x) => Math.max(n, x.seq + 1), 0);   // state() 는 재시작 직후 아직 빈 상태일 수 있다
     const m = { rbc: 'page', sessionId, pageId, segId, meta: { url: 'https://x/' + pageId, n: i }, paragraphs: JSON.parse(JSON.stringify(all)) };
     let r = null;
     try { r = await bg.handle(m, { tab: { id: tabId } }); } catch (e) { /* 저장 실패 — 탭은 다음에 다시 보낸다 */ }
     if (r && r.ok) { wrote += r.pageWrote; total += r.pageTotal; }
-    // 정답 로그: 이번에 page 기록이 실제로 저장됐으면 그 자리에 전체 목록
-    const recs = (await bg.readLog()).filter((x) => x.seq >= before && x.k === 'page');
-    for (const x of recs) fullLog.push(Object.assign({}, x, { paragraphs: JSON.parse(JSON.stringify(all)) }));
+    // 이번에 새로 쌓인 기록(state() 는 재시작 직후 빈 상태일 수 있어 로그 번호로 본다)
+    const fresh = (await bg.readLog()).filter((x) => x.seq >= seen());
+    const pageRec = fresh.find((x) => x.k === 'page');
+    if (r && r.ok && !pageRec) {                       // 안 쓰고 넘김 → 옛 방식이면 썼을 기록
+      baseLog.push({ seq: -1, k: 'page', t: i, pageId, segId, tabId, meta: m.meta, paragraphs: JSON.parse(JSON.stringify(all)) });
+    }
+    for (const x of fresh) baseLog.push(x.k === 'page' ? Object.assign({}, x, { paragraphs: JSON.parse(JSON.stringify(all)) }) : x);
     // 기록된 문단을 참조하는 틱 (안 버려지게)
     const pids = pg.pids();
     if (pids.length) {
@@ -116,16 +122,15 @@ async function scenario() {
         await bg.handle({ rbc: 'flush', sessionId, pageId, segId, n: flushN[segId], events: [{ type: 'tick', t: i, centerPid: pids[pick(pids.length)] }] }, { tab: { id: tabId } });
         flushN[segId]++;
       } catch (e) { /* 저장 실패 */ }
+      for (const x of (await bg.readLog()).filter((y) => y.seq >= seen())) baseLog.push(x);
     }
   }
   const log = await bg.readLog();
   const delta = bg.assemble(log);
-  // 정답 로그 = 실제 로그에서 page 기록만 전체 목록으로 바꾼 것 + 쓰지 않고 넘긴 기록은 결과에 영향 없음
-  const byseq = new Map(fullLog.map((x) => [x.seq, x]));
-  const base = bg.assemble(log.map((x) => byseq.get(x.seq) || x));
+  const base = bg.assemble(baseLog);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(delta)), JSON.parse(JSON.stringify(base)));
   const chars = (l) => l.filter((x) => x.k === 'page').reduce((n, x) => n + JSON.stringify(x.paragraphs).length, 0);
-  return { wrote, total, deltaChars: chars(log), fullChars: chars(log.map((x) => byseq.get(x.seq) || x)) };
+  return { wrote, total, deltaChars: chars(log), fullChars: chars(baseLog) };
 }
 
 (async () => {

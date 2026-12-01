@@ -361,8 +361,7 @@
     if (!p) return '';
     const bad = p.n > 1 && p.wrote >= p.total;
     return `<br><span style="color:${bad ? '#dc2626' : '#555'}">page 기록 ${p.n}번 · 이번 바뀐 문단 ${p.last[0]} / 전체 ${p.last[1]}` +
-      ` · 누적 ${p.wrote} / ${p.total}${p.total ? ` (${Math.round(100 * p.wrote / p.total)}%)` : ''}` +
-      (p.skipped ? ` · 바뀐 것 없어 안 씀 ${p.skipped}번` : '') + '</span>';
+      ` · 누적 ${p.wrote} / ${p.total}${p.total ? ` (${Math.round(100 * p.wrote / p.total)}%)` : ''}</span>`;
   }
 
   function showList(list) {

@@ -511,18 +511,19 @@ function idleAlarmOn() {
 //   order 만 바뀐 문단 · retired 로 바뀐 문단도 다르므로 쓴다.
 //   합친 결과가 전체를 쓸 때와 같은 이유: assemble()(그리고 BE ChunkAssembler)은 pid 마다 마지막 값을 쓰고
 //     자리는 처음 들어온 자리다. 안 쓴 문단은 직전에 쓴 값 = 그 값 그대로이고, 새 pid 가 처음 들어오는 기록도 같다.
-//   기록을 아예 안 쓰는 경우 = 이 구간(segId)의 첫 page 기록을 이미 썼고 바뀐 문단이 없을 때.
-//     구간의 첫 기록(segments 의 t · tabId · url)과 글의 첫 기록(meta)은 언제나 쓴다.
+//   page 기록 자체는 언제나 쓴다(바뀐 문단이 0개여도) — 글 · 구간의 첫 기록(meta · segments)과
+//     bundle session.records(로그 줄 수)가 전체를 쓸 때와 같아야 해서.
+//   전제: 로그 전체가 합쳐질 때만 같다. 서버 청크가 빠진 채 합쳐지면(BE 는 빈 번호가 있어도 받은 만큼 합침)
+//     예전에는 다음 page 기록의 전체 목록이 메웠지만 이제는 그 청크 안의 문단 변경이 빠진다.
 //   기억은 put 이 끝난 뒤(commit)에만 고친다 — 저장 실패면 다음 기록이 다시 쓴다.
 //   서비스 워커가 꺼졌다 켜져 기억을 잃으면 그 글은 전체를 한 번 더 쓴다(크기만 늘고 결과는 같음).
 //   한계: retired 의 order = 살아 있는 수 + k 라서 살아 있는 문단이 늘면 retired 전부가 다시 쓰인다(형식 동결).
 // ============================================================================
-let PAGE_MEM = { sessionId: null, pages: new Map(), segs: new Set() };   // pageId → Map(pid → JSON)
-function pageDelta(pageId, segId, all) {
-  if (PAGE_MEM.sessionId !== S.sessionId) PAGE_MEM = { sessionId: S.sessionId, pages: new Map(), segs: new Set() };
+let PAGE_MEM = { sessionId: null, pages: new Map() };   // pageId → Map(pid → JSON)
+function pageDelta(pageId, all) {
+  if (PAGE_MEM.sessionId !== S.sessionId) PAGE_MEM = { sessionId: S.sessionId, pages: new Map() };
   const mem = PAGE_MEM;
   const sent = mem.pages.get(pageId);
-  const first = !mem.segs.has(segId);
   const changed = [], keys = [];
   const last = new Map();                          // 한 목록 안에 같은 pid 가 두 번이면 assemble 처럼 뒤의 값 (자리는 앞)
   for (const p of all) last.set(p.pid, p);
@@ -532,14 +533,12 @@ function pageDelta(pageId, segId, all) {
     changed.push(p); keys.push(j);
   }
   return {
-    first, changed,
-    write: first || changed.length > 0,
+    changed,
     commit() {
       if (mem !== PAGE_MEM) return;                // 그사이 새 세션
       let s = mem.pages.get(pageId);
       if (!s) mem.pages.set(pageId, (s = new Map()));
       changed.forEach((p, i) => s.set(p.pid, keys[i]));
-      mem.segs.add(segId);
     },
   };
 }
@@ -813,20 +812,16 @@ const handlers = {
     const known = new Set(S.pagePids[m.pageId] || []);
     for (const p of m.paragraphs || []) known.add(p.pid);
     S.pagePids[m.pageId] = [...known];
-    // 로그에는 바뀐 문단만 쓴다 (#91, 맨 아래 pageDelta 주석). 탭은 여전히 전체 목록을 보낸다.
+    // 로그에는 바뀐 문단만 쓴다 (#91, 위 pageDelta 주석). 탭은 여전히 전체 목록을 보낸다.
     const all = m.paragraphs || [];
-    const d = pageDelta(m.pageId, m.segId, all);
-    if (d.write) {
-      await put({
-        k: 'page', t: tNow(), pageId: m.pageId, segId: m.segId, tabId,
-        meta: m.meta, paragraphs: d.changed,
-      });
-      d.commit();                                // 로그에 들어간 뒤에만 "썼다"로 기억한다
-    } else {
-      await saveState();                         // 위 tabPage · pagePids
-    }
+    const d = pageDelta(m.pageId, all);
+    await put({
+      k: 'page', t: tNow(), pageId: m.pageId, segId: m.segId, tabId,
+      meta: m.meta, paragraphs: d.changed,
+    });
+    d.commit();                                  // 로그에 들어간 뒤에만 "썼다"로 기억한다
     await visit(tabId, 'enter');
-    return { ok: true, pageWrote: d.write ? d.changed.length : 0, pageTotal: all.length, pageNew: !!d.first };
+    return { ok: true, pageWrote: d.changed.length, pageTotal: all.length };
   },
 
   // timeline 조각. 세션이 멈춘 뒤에 도착해도 받는다 — 정지 직전 조각이 늦게 온다.
