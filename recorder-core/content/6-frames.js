@@ -53,8 +53,13 @@
   // 답 도착 시간 (#93 청크 4): 스캔 시작부터 몇 ms 만에 왔는지 후보마다 패널에 보인다. 마감(SCAN_COLLECT_MS) 뒤에 온
   //   같은 스캔의 답은 뽑기에 안 넣고 scan:late 로 패널에만 알린다 — iframe 이 답을 안 한 건지 늦게 한 건지 가르려고.
   //   이미 정한 primary · 시작한 기록은 바꾸지 않는다(진단용). 중계가 background 를 거치므로 마감 여유를 실측하려는 것.
+  //   늦은 답은 한 "스캔 주기"(손으로 · 처음 부른 doScan 부터 그 재시도 · 다시 뽑기까지) 동안 모아 scan:done 에도 싣는다 —
+  //   "첫 시도엔 늦었고 재시도에서 잡혔다"(블로그 PC 에서 보고 싶은 경우)가 화면에 남게. 앞 스캔 번호의 아주 늦은 답도 이 주기 안이면 보인다.
+  //   최상위(본 페이지) 후보의 ms 는 중계 시간이 아니라 자기 스캔(rescan) 계산 시간이다 — 자기 답은 send 안에서 바로 모인다.
   let scanAt = 0;
   let scanOpen = false;        // 지금 답을 모으는 중인가 (마감 전)
+  const scanStarts = new Map(); // 이번 주기의 스캔 번호 → 시작 시각
+  let lateLog = [];            // 이번 주기의 늦은 답
 
   // 선출 전에 온 start 보관 (#93, iframe 만). 중계라 순서는 지켜질 것(예상)이지만, primary 보다 start 가 먼저 오면
   //   이 프레임은 아직 primary 가 아니라 start 를 버리게 된다 → primary 를 한 번도 못 받은 iframe 은 들고 있다가
@@ -206,8 +211,11 @@
 
     scanBucket = [];
     clearTimeout(scanTimer);
+    if (!auto) { scanStarts.clear(); lateLog = []; }  // 새 스캔 주기
     scanAt = Date.now();
     scanOpen = true;                                // 최상위 자기 답은 send 안에서 바로 모인다 → 먼저 연다
+    scanStarts.set(scanNo + 1, scanAt);
+    if (scanStarts.size > 50) scanStarts.delete(scanStarts.keys().next().value);
     send('scan', { no: ++scanNo });
 
     scanTimer = setTimeout(() => {
@@ -244,6 +252,8 @@
         cands: scanBucket.map(c => ({ tag: c.tag, units: c.units, chars: c.chars, ms: c.ms,
           how: (c.root && c.root.how) || null, top: c.tag === TAG, host: hostOf(c.href) })),
         limit: CFG.SCAN_COLLECT_MS,                   // 마감 (패널이 도착 ms 와 같이 보인다)
+        no: scanNo,
+        late: lateLog.slice(),                        // 이번 주기에 마감 뒤 온 답 (앞 시도 것 포함)
         old: old.tag,
       });
     }, CFG.SCAN_COLLECT_MS);
@@ -280,15 +290,17 @@
   }
 
   function collectScan(m) {
-    if (m.no !== scanNo) return;                     // 앞 스캔의 늦은 답 (#93)
     if (!(m.units > 0)) return;
-    const ms = Date.now() - scanAt;
-    if (!scanOpen) {                                  // 이번 스캔 답인데 마감 뒤 (위 scanAt 주석)
-      bus.emit('scan:late', { tag: m.tag, units: m.units, chars: m.chars, ms, limit: CFG.SCAN_COLLECT_MS,
-        how: (m.root && m.root.how) || null, top: m.tag === TAG, host: hostOf(m.href) });
-      return;
-    }
-    scanBucket.push(Object.assign({}, m, { ms }));
+    const at = scanStarts.get(m.no);
+    if (at == null) return;                           // 이번 주기 밖의 답
+    const ms = Date.now() - at;
+    if (m.no === scanNo && scanOpen) { scanBucket.push(Object.assign({}, m, { ms })); return; }
+    // 마감 뒤 · 앞 시도의 답 (#93) — 뽑기에는 안 넣는다(앞 스캔의 늦은 답이 섞이지 않게). 화면에만.
+    const late = { no: m.no, tag: m.tag, units: m.units, chars: m.chars, ms, limit: CFG.SCAN_COLLECT_MS,
+      how: (m.root && m.root.how) || null, top: m.tag === TAG, host: hostOf(m.href) };
+    lateLog.push(late);
+    if (lateLog.length > 20) lateLog.shift();
+    bus.emit('scan:late', late);
   }
 
   // ==========================================================================

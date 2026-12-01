@@ -119,7 +119,7 @@ function makeTab(specs, opt) {
     const bus = makeBus();
     const log = [];
     const RBC = {
-      CFG: { SCAN_RETRY_MAX: 0, SCAN_RETRY_MS: 10, SCAN_COLLECT_MS: opt.collect || 80 },
+      CFG: { SCAN_RETRY_MAX: opt.retry || 0, SCAN_RETRY_MS: 10, SCAN_COLLECT_MS: opt.collect || 80 },
       bus, IS_TOP: s.parent == null, TAG: s.tag, dup: false,
       recorder: { isRecording: () => false, query: () => null },
       stream: { rootInfo: () => (s.how ? { how: s.how } : null) },
@@ -371,10 +371,13 @@ function fakeClock() {
 function checkDeadline() {
   console.log('[마감 400ms 경계 — 가짜 시계]');
   // 바깥 창에도 유닛이 있다(3개, body) · 본문 iframe 10개(semantic). 본문 iframe 의 답이 at ms 에 최상위에 닿게 한다.
-  const run = (at) => {
+  const run = (at, topUnits, retry) => {
     const clock = fakeClock();
-    const specs = [{ tag: 'top00', units: 3, how: 'body' }, { tag: 'main0', parent: 0, units: 10, how: 'semantic' }];
-    const t = makeTab(specs, { clock, collect: 400, delay: (k) => (k === 'top' ? at - 1 : 1) });
+    const specs = [{ tag: 'top00', units: topUnits == null ? 3 : topUnits, how: 'body' }, { tag: 'main0', parent: 0, units: 10, how: 'semantic' }];
+    const ats = [].concat(at);                        // 답 중계마다 차례로 (마지막 값을 계속)
+    let n = 0;
+    const t = makeTab(specs, { clock, collect: 400, retry,
+      delay: (k) => (k === 'top' ? ats[Math.min(n++, ats.length - 1)] - 1 : 1) });
     const t0 = clock.now();
     t.top.RBC.frames.doScan();
     clock.run(t0 + 1000);
@@ -389,6 +392,14 @@ function checkDeadline() {
   ok(b.pick === 'top00', '본문 iframe 답이 401ms 에 오면 바깥 창을 고름(마감 규칙 그대로)');
   ok(b.late.length === 1 && b.late[0].tag === 'main0' && b.late[0].ms === 401 && b.late[0].units === 10,
     '마감 뒤 답은 scan:late 로 알림(본문 iframe · 401ms · 유닛 10)');
+  const e = run(400);
+  ok(e.pick === 'top00' && e.late.length === 1 && e.late[0].ms === 400, '정확히 400ms 에 온 답은 마감 뒤로 침');
+  // 바깥 창 유닛 0 → 첫 시도 빈손 → 재시도. 첫 시도 답은 401ms(늦음), 재시도 답은 10ms.
+  const r = run([401, 10], 0, 2);   // 재시도 횟수 2 — 1 이면 doScan(true) 가 첫 재시도에서 바로 돌아간다(기존 동작, 안 고침)
+  const done = r.done && r.done[1];
+  ok(r.pick === 'main0' && done && done.no === 2, '첫 시도엔 늦고 재시도에서 본문 iframe 을 고름');
+  ok(done && done.late.length === 1 && done.late[0].no === 1 && done.late[0].ms === 401,
+    '재시도로 끝난 scan:done 에 첫 시도의 늦은 답(스캔 #1 · 401ms)이 실림 — 패널에 남음');
 }
 
 (async () => {
