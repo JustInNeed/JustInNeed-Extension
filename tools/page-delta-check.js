@@ -1,18 +1,23 @@
 #!/usr/bin/env node
 // page 기록에 바뀐 문단만 쓰기(#91)가 합친 결과를 바꾸지 않는지 확인한다.
-//   진짜 recorder-core/bg-core.js 를 가짜 chrome 위에 올려 handle({rbc:'page'}) 로 전체 목록을 보내고,
-//   로그를 assemble() 한 결과 == "저장에 성공한 page 기록마다 그때 전체 목록을 쓴 로그" 를 assemble() 한 결과 인지 본다.
-//   무작위 시나리오: 끝에 붙기 · 마지막 문단 늘기 · 중간 삽입(order 밀림) · 사라짐(retired) · 되살아남 · 전체 재스캔(retired 비움)
-//   · 다른 탭 구간 · 다른 글 · 저장 실패 · 서비스 워커 재시작(기억 잃음).
+//   바꾸기 전 진짜 bg-core(커밋 706368a, git show 로 읽음)와 지금 bg-core 를 각각 가짜 chrome 위에 올리고
+//   똑같은 메시지 · 똑같은 저장 실패 · 똑같은 서비스 워커 재시작을 넣은 뒤,
+//   두 로그를 각자 assemble() 한 결과를 JSON 글자 그대로(키 순서 포함) 비교한다. 시계 · id 는 고정.
+//   무작위로 섞는 것: 끝에 붙기 · 마지막 문단 늘기 · 중간 삽입(order 밀림) · 사라짐(retired) · 되살아남 · 전체 재스캔
+//   · 한 목록 안 같은 pid 두 번(order 동률) · 탭 세 개 교차 · 다른 글이 같은 segId · 저장 실패 · 워커 재시작
+//   · 정지 뒤 늦게 온 메시지 · 같은 워커에서 새 세션.
 // 쓰는 법: node tools/page-delta-check.js [시나리오 수=300] [stream]
-//   stream = ChatGPT 흉내(끝에 붙기 · 마지막 문단 늘기만, 사라짐 없음) — 크기가 얼마나 주는지 보려고
+//   stream = ChatGPT 흉내(끝에 붙기 · 마지막 문단 늘기만) — 크기가 얼마나 주는지 보려고
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const assert = require('assert');
+const { execSync } = require('child_process');
 
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'recorder-core', 'bg-core.js'), 'utf8');
+const BASE_COMMIT = '706368a';                         // #91 바로 전 main
+const ROOT = path.join(__dirname, '..');
+const NEW_SRC = fs.readFileSync(path.join(ROOT, 'recorder-core', 'bg-core.js'), 'utf8');
+const OLD_SRC = execSync(`git show ${BASE_COMMIT}:recorder-core/bg-core.js`, { cwd: ROOT, encoding: 'utf8' });
 const N = Number(process.argv[2]) || 300;
 const STREAM = process.argv[3] === 'stream';
 
@@ -20,18 +25,17 @@ let seed = 1;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 const pick = (n) => Math.floor(rnd() * n);
 
-// storage 는 서비스 워커가 재시작돼도 남는다 → 바깥에 둔다
-function makeWorld() {
+// 한 세계 = 한 버전의 bg-core + 그 저장소. 저장소는 워커 재시작에도 남는다.
+function makeWorld(src) {
   const store = {};
-  let failNext = false;
+  let failNext = false, clock = 1e12, uuid = 0;
   const noop = () => {};
   const ev = { addListener: noop };
   const chrome = {
     storage: { local: {
       async get(k) {
         if (k == null) return JSON.parse(JSON.stringify(store));
-        const ks = Array.isArray(k) ? k : [k];
-        const o = {}; for (const x of ks) if (x in store) o[x] = JSON.parse(JSON.stringify(store[x]));
+        const o = {}; for (const x of [].concat(k)) if (x in store) o[x] = JSON.parse(JSON.stringify(store[x]));
         return o;
       },
       async set(o) {
@@ -46,14 +50,25 @@ function makeWorld() {
     windows: { WINDOW_ID_NONE: -1, getLastFocused: async () => ({ focused: true }), onFocusChanged: ev },
     action: { setIcon: async () => {}, setTitle: async () => {} },
   };
-  function boot() {                                   // 서비스 워커 한 번 = 새 vm 문맥
-    const ctx = { chrome, console, crypto: require('crypto').webcrypto, setTimeout, clearTimeout, Promise, Date, Math, JSON };
-    ctx.self = ctx;
-    vm.createContext(ctx);
-    vm.runInContext(SRC + '\n;Object.assign(VERSION, { mode: "download" });', ctx);
-    return ctx.RBCBG;
+  class FakeDate extends Date {
+    constructor(...a) { super(...(a.length ? a : [clock])); }
+    static now() { return clock; }
   }
-  return { store, boot, failOnce() { failNext = true; } };
+  const world = {
+    store, bg: null,
+    boot() {                                           // 서비스 워커 한 번 = 새 vm 문맥
+      const ctx = { chrome, console, Date: FakeDate, crypto: { randomUUID: () => 'sess-' + (++uuid) },
+        setTimeout, clearTimeout, Promise, Math, JSON };
+      ctx.self = ctx;
+      vm.createContext(ctx);
+      vm.runInContext(src + '\n;Object.assign(VERSION, { mode: "download" });', ctx);
+      world.bg = ctx.RBCBG;
+    },
+    tick(ms) { clock += ms; },
+    failOnce() { failNext = true; },
+  };
+  world.boot();
+  return world;
 }
 
 // 탭 쪽 문단 목록 흉내 (5-recorder paragraphs() 모양)
@@ -77,74 +92,81 @@ function makePage(id) {
         if (gone) { p.retired = true; p.after = u.after || null; }
         return p;
       };
-      return alive.map((u, i) => one(u, i, false)).concat(retired.map((u, i) => one(u, alive.length + i, true)));
+      const l = alive.map((u, i) => one(u, i, false)).concat(retired.map((u, i) => one(u, alive.length + i, true)));
+      if (!STREAM && l.length && rnd() < 0.05) l.push(Object.assign({}, l[pick(l.length)], { text: 'dup' }));   // 같은 pid 두 번 · order 동률
+      return l;
     },
     pids() { return alive.map((u) => u.pid); },
   };
 }
 
 async function scenario() {
-  const w = makeWorld();
-  let bg = w.boot();
-  await bg.handle({ rbc: 'start' }, {});
-  const sessionId = bg.state().sessionId;
+  const worlds = [makeWorld(OLD_SRC), makeWorld(NEW_SRC)];
+  const all2 = async (fn) => {                          // 두 세계에 같은 일. 실패 여부도 같아야 한다
+    const r = [];
+    for (const w of worlds) { try { r.push({ ok: await fn(w) }); } catch (e) { r.push({ err: e.message }); } }
+    if (!!r[0].err !== !!r[1].err) throw new Error(`실패가 다름: 옛 ${r[0].err || 'ok'} / 새 ${r[1].err || 'ok'}`);
+    return r[1].ok;
+  };
+  const sessionId = () => worlds[1].bg.state().sessionId;
+  await all2((w) => w.bg.handle({ rbc: 'start' }, {}));
   const pages = { pA: makePage('A'), pB: makePage('B') };
-  const segs = [['pA', 'sA1', 1], ['pA', 'sA2', 2], ['pB', 'sB1', 3]];
-  // 정답 로그: 탭이 보낸 page 메시지 중 background 가 ok 로 받은 것마다 그때 전체 목록을 쓴 로그(옛 방식).
-  //   ok 인데 page 기록이 없으면 정답 쪽에만 넣는다 — 잘못 건너뛰면 결과(records 수 포함)가 달라져 잡힌다.
-  const baseLog = (await bg.readLog()).slice();
-  const seen = () => baseLog.reduce((n, x) => Math.max(n, x.seq + 1), 0);
-  let wrote = 0, total = 0, flushN = {};
+  // 마지막 줄: 다른 글(pB)이 pA 의 segId 를 다시 씀 — 정상 경로엔 없지만 assemble 기준(pageId, segId)과 같아야 한다
+  const segs = [['pA', 'sA1', 1], ['pA', 'sA2', 2], ['pB', 'sB1', 3], ['pB', 'sA1', 4]];
+  const flushN = {};
+  let wrote = 0, total = 0, stopped = false;
   const steps = STREAM ? 150 : 20 + pick(60);
   for (let i = 0; i < steps; i++) {
-    const [pageId, segId, tabId] = segs[pick(segs.length)];
+    const [pageId, segId, tabId] = STREAM ? segs[pick(3)] : segs[pick(segs.length)];
     const pg = pages[pageId];
     pg.step();
-    const all = pg.list();
-    if (rnd() < 0.05) bg = w.boot();                   // 서비스 워커 재시작
-    if (rnd() < 0.05) w.failOnce();                    // 다음 저장 하나 실패
-    const m = { rbc: 'page', sessionId, pageId, segId, meta: { url: 'https://x/' + pageId + '?s=' + segId, n: i }, paragraphs: JSON.parse(JSON.stringify(all)) };
-    let r = null;
-    try { r = await bg.handle(m, { tab: { id: tabId } }); } catch (e) { /* 저장 실패 — 탭은 다음에 다시 보낸다 */ }
-    if (r && r.ok) { wrote += r.pageWrote; total += r.pageTotal; }
-    // 이번에 새로 쌓인 기록(state() 는 재시작 직후 빈 상태일 수 있어 로그 번호로 본다)
-    const fresh = (await bg.readLog()).filter((x) => x.seq >= seen());
-    const pageRec = fresh.find((x) => x.k === 'page');
-    if (r && r.ok && !pageRec) {                       // 안 쓰고 넘김 → 옛 방식이면 썼을 기록
-      baseLog.push({ seq: -1, k: 'page', t: i, pageId, segId, tabId, meta: m.meta, paragraphs: JSON.parse(JSON.stringify(all)) });
+    const list = pg.list();
+    worlds.forEach((w) => w.tick(150));
+    if (rnd() < 0.05) worlds.forEach((w) => w.boot());          // 서비스 워커 재시작
+    if (rnd() < 0.05) worlds.forEach((w) => w.failOnce());      // 다음 저장 하나 실패
+    if (!STREAM && !stopped && rnd() < 0.02) {                   // 정지 → 늦게 온 메시지(아래)는 계속 받는다
+      await all2((w) => w.bg.handle({ rbc: 'stop' }, {})); stopped = true;
+    } else if (!STREAM && stopped && rnd() < 0.2) {              // 같은 워커에서 새 세션
+      await all2((w) => w.bg.handle({ rbc: 'start' }, {})); stopped = false;
     }
-    // 옛 방식 = page 기록마다 meta 와 전체 목록 (실제 기록의 meta 는 구간 첫 기록에만 있으므로 베끼지 않고 넣는다)
-    for (const x of fresh) baseLog.push(x.k === 'page' ? Object.assign({}, x, { meta: m.meta, paragraphs: JSON.parse(JSON.stringify(all)) }) : x);
-    // 기록된 문단을 참조하는 틱 (안 버려지게)
+    const sid = sessionId();
+    const meta = { url: `https://x/${pageId}?s=${segId}`, n: i };
+    const r = await all2((w) => w.bg.handle({ rbc: 'page', sessionId: sid, pageId, segId, meta, paragraphs: JSON.parse(JSON.stringify(list)) }, { tab: { id: tabId } }));
+    if (r && r.ok) { wrote += r.pageWrote; total += r.pageTotal; }
     const pids = pg.pids();
     if (pids.length) {
-      flushN[segId] = (flushN[segId] || 0);
-      try {
-        await bg.handle({ rbc: 'flush', sessionId, pageId, segId, n: flushN[segId], events: [{ type: 'tick', t: i, centerPid: pids[pick(pids.length)] }] }, { tab: { id: tabId } });
-        flushN[segId]++;
-      } catch (e) { /* 저장 실패 */ }
-      for (const x of (await bg.readLog()).filter((y) => y.seq >= seen())) baseLog.push(x);
+      const key = sid + segId;
+      flushN[key] = flushN[key] || 0;
+      const n = flushN[key]++;
+      const centerPid = pids[pick(pids.length)];          // 무작위는 두 세계 밖에서 한 번만
+      await all2((w) => w.bg.handle({ rbc: 'flush', sessionId: sid, pageId, segId, n, events: [{ type: 'tick', t: i, centerPid }] }, { tab: { id: tabId } }));
     }
   }
-  const log = await bg.readLog();
-  const delta = bg.assemble(log);
-  const base = bg.assemble(baseLog);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(delta)), JSON.parse(JSON.stringify(base)));
-  const chars = (l) => l.filter((x) => x.k === 'page').reduce((n, x) => n + JSON.stringify([x.meta, x.paragraphs]).length, 0);
-  return { wrote, total, deltaChars: chars(log), fullChars: chars(baseLog) };
+  const out = [];
+  for (const w of worlds) {
+    const log = await w.bg.readLog();
+    out.push({ bundle: JSON.stringify(w.bg.assemble(log)), chars: log.filter((x) => x.k === 'page').reduce((n, x) => n + JSON.stringify(x).length, 0) });
+  }
+  if (out[0].bundle !== out[1].bundle) {
+    const a = out[0].bundle, b = out[1].bundle;
+    let k = 0; while (k < a.length && a[k] === b[k]) k++;
+    throw new Error(`합친 결과가 다름 (글자 ${k}):\n  옛 …${a.slice(Math.max(0, k - 80), k + 120)}\n  새 …${b.slice(Math.max(0, k - 80), k + 120)}`);
+  }
+  return { wrote, total, oldChars: out[0].chars, newChars: out[1].chars };
 }
 
 (async () => {
-  let w = 0, t = 0, dc = 0, fc = 0;
+  let w = 0, t = 0, oc = 0, nc = 0;
   for (let i = 0; i < N; i++) {
     seed = i + 1;
     try {
       const r = await scenario();
-      w += r.wrote; t += r.total; dc += r.deltaChars; fc += r.fullChars;
+      w += r.wrote; t += r.total; oc += r.oldChars; nc += r.newChars;
     } catch (e) {
       console.error(`시나리오 ${i + 1}(seed ${i + 1}) 실패:\n`, e.message.slice(0, 2000));
       process.exit(1);
     }
   }
-  console.log(`page-delta-check: 시나리오 ${N}개 전부 같음. 문단 쓴 수 ${w} / 받은 수 ${t} · page 기록 글자 ${dc} / 전체였다면 ${fc} (${(100 * dc / fc).toFixed(1)}%)`);
+  console.log(`page-delta-check: 시나리오 ${N}개, 옛 코드(${BASE_COMMIT})와 합친 결과 글자까지 같음. ` +
+    `문단 쓴 수 ${w} / 받은 수 ${t} · page 기록 글자 새 ${nc} / 옛 ${oc} (${(100 * nc / oc).toFixed(1)}%)`);
 })();
