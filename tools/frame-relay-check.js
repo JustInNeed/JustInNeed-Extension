@@ -65,8 +65,15 @@ async function checkBg() {
   ok(r.ok === false && r.why === 'relay-no-tab' && !sent.length, '탭이 없는 곳(팝업 등)은 거절');
 
   r = await call({ rbc: 'relay', to: 'top', msg: { res: 'stat', tag: 'q' } }, sub);
-  ok(r.ok === true && sent.length === 1 && sent[0].opt && sent[0].opt.frameId === 0 && sent[0].msg.msg.frameId === 3,
-    '답 = 최상위에만 · 보낸 프레임 번호를 붙임');
+  ok(r.ok === true && sent.length === 1 && sent[0].opt && sent[0].opt.frameId === 0 && sent[0].msg.msg.tag === 'q',
+    '답 = 최상위에만');
+  sent.length = 0;
+  chrome.tabs.sendMessage = () => Promise.reject(new Error('Could not establish connection'));
+  r = await call({ rbc: 'relay', to: 'top', msg: { res: 'stat', tag: 'q' } }, sub);
+  ok(r.ok === false && /relay-top: Could not establish/.test(r.why), '답을 최상위에 못 건네면 크롬 원문을 실어 거절');
+  r = await call({ rbc: 'relay', to: 'all', msg: { cmd: 'stop', id: 'e' } }, top);
+  ok(r.ok === true, '명령 배달 실패(받는 프레임 없음)는 정상으로 버림');
+  chrome.tabs.sendMessage = (tabId, msg, opt) => { sent.push({ tabId, msg, opt }); return Promise.resolve(); };
   sent.length = 0;
   r = await call({ rbc: 'relay', to: 'top', msg: { res: 'evil' } }, sub);
   ok(r.ok === false && r.why === 'relay-res' && !sent.length, '허용 안 한 답은 거절');
@@ -107,7 +114,7 @@ function makeTab(specs) {
       bus.on(e, (d) => log.push([e, d]));
     }
     bus.on('cmd:scan', () => bus.emit('units:scanned', { count: s.units, chars: s.units * 100 }));
-    vm.runInNewContext(FR_SRC, { window: win, document: { hidden: false, hasFocus: () => true },
+    vm.runInNewContext(FR_SRC, { window: win, document: { hidden: false, hasFocus: () => true, prerendering: !!s.pre },
       location: { href: 'https://x.test/' + s.tag }, setTimeout, clearTimeout, URL, console });
     frames.push({ spec: s, bus, log, RBC });
   }
@@ -129,6 +136,14 @@ const count = (f, e) => f.log.filter((x) => x[0] === e).length;
 
 async function checkFrames() {
   console.log('[6-frames]');
+
+  // 미리 준비 중인 문서는 중계 안 함
+  {
+    const t0 = makeTab([{ top: true, tag: 'top00', children: 1, units: 5, pre: true }]);
+    t0.frames[0].RBC.frames.doScan();
+    await wait(80);
+    ok(t0.relayed.length === 0 && t0.frames[0].RBC.frames.isPrimary(), '미리 준비 중인 문서는 중계 안 하고 최상위 혼자 선출');
+  }
 
   // 하위 프레임 없는 글
   let t = makeTab([{ top: true, tag: 'top00', children: 0, units: 5 }]);

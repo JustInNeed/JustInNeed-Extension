@@ -172,10 +172,14 @@
 
   // 프레임 중계 (#93): 6-frames 의 프레임 간 명령 · 답을 background 를 거쳐 옮긴다(bg-core relay).
   //   전에는 window.postMessage 라 페이지 스크립트가 흉내 내거나 엿볼 수 있었다. 받은 건 6-frames 로 넘긴다(11 → 6 직접 호출).
-  //   to = 'all'(최상위 → 같은 탭 모든 프레임) | 'top'(iframe → 최상위). 못 닿음은 toBg 가 패널 연결 표시에 남긴다.
+  //   to = 'all'(최상위 → 같은 탭 모든 프레임) | 'top'(iframe → 최상위).
+  //   패널 연결 표시에 남는 것: background 에 못 닿음 · 거절(relay-not-top 등) · 답(to 'top')을 최상위에 못 건넴(relay-top: 크롬 원문).
+  //   명령(to 'all')을 어느 프레임이 못 받았는지는 안 보인다(받는 프레임이 없는 게 정상인 경우와 못 가른다).
   bus.on('frames:out', (d) => toBg({ rbc: 'relay', to: d.to, msg: d.msg }));
-  chrome.runtime.onMessage.addListener((m) => {
-    if (m && m.rbc === 'frames' && m.msg) RBC.frames.receive(m.msg);
+  chrome.runtime.onMessage.addListener((m, _sender, reply) => {
+    if (!m || m.rbc !== 'frames' || !m.msg) return false;
+    RBC.frames.receive(m.msg);
+    reply({ ok: true });          // 받았다는 답 — background 가 최상위 배달 실패를 가를 수 있게
     return false;
   });
 

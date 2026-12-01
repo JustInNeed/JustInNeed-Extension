@@ -921,14 +921,16 @@ const handlers = {
 //   chrome.runtime 메시지는 페이지가 보지도 만들지도 못한다.
 //     명령(to 'all')  = 최상위 프레임(frameId 0)만 보낼 수 있다 → 같은 탭의 모든 프레임에. 최상위도 다시 받지만
 //                       이미 적용한 id 라 버린다(6-frames seenMsg).
-//     답(to 'top')    = iframe 이 보낸다 → 같은 탭의 최상위에만. 보낸 프레임 번호를 붙인다(패널 · 문제 추적용).
+//     답(to 'top')    = iframe 이 보낸다 → 같은 탭의 최상위에만.
 //   탭은 메시지 값이 아니라 sender.tab 에서 읽는다. 허용한 종류만 옮긴다.
 //   serial 밖에서 바로 보낸다 — 줄에 세우면 page · flush 저장 뒤로 밀려 primary 뽑기(400ms 창)를 넘길 수 있고,
 //   serial 안에서 탭의 답을 기다리는 명령(label 등)과 서로 막힐 수 있다. 저장소를 건드리지 않으므로 줄이 필요 없다.
-//   받는 프레임이 없어 보내기가 실패하는 것(content script 없는 iframe 등)은 정상이라 버린다.
+//   명령(to 'all')의 배달 실패는 버린다 — content script 없는 프레임만 있는 탭 등 정상인 경우다.
+//   답(to 'top')의 배달 실패는 이상(최상위 content script 고아 등)이라 크롬 오류 원문을 답에 싣는다 → iframe 의 11-session 이
+//   패널 연결 표시(relay/bg: …)에 남긴다. 그래서 답은 배달을 기다린다(serial 밖이라 다른 메시지를 막지 않는다).
 const RELAY_CMD = new Set(['scan', 'primary', 'focus', 'query', 'chunk', 'start', 'stop', 'overlay', 'list', 'label', 'evallist']);
 const RELAY_RES = new Set(['scan', 'stat', 'reelect', 'list']);
-function relay(m, sender) {
+async function relay(m, sender) {
   const tabId = sender && sender.tab ? sender.tab.id : null;
   const msg = m && m.msg;
   if (tabId == null) return { ok: false, why: 'relay-no-tab' };
@@ -941,8 +943,11 @@ function relay(m, sender) {
   }
   if (m.to === 'top') {
     if (!RELAY_RES.has(msg.res)) return { ok: false, why: 'relay-res' };
-    chrome.tabs.sendMessage(tabId, { rbc: 'frames', msg: Object.assign({}, msg, { frameId: sender.frameId }) },
-      { frameId: 0 }).catch(() => {});
+    try {
+      await chrome.tabs.sendMessage(tabId, { rbc: 'frames', msg }, { frameId: 0 });
+    } catch (e) {
+      return { ok: false, why: 'relay-top: ' + ((e && e.message) || String(e)) };
+    }
     return { ok: true };
   }
   return { ok: false, why: 'relay-to' };

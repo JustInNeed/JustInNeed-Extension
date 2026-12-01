@@ -65,12 +65,16 @@
   // ==========================================================================
   //   명령: 최상위 → 같은 탭 모든 프레임(중첩 포함 — 전처럼 프레임마다 다시 전달하지 않는다).
   //   하위 프레임이 없으면 보내지 않는다(대부분의 글: background 를 깨우지 않는다).
+  //   크롬이 미리 준비 중인 문서(document.prerendering, #88)는 중계하지 않는다(양쪽 다) — 그 문서의 최상위는 frameId 가 0 이
+  //   아닐 수 있어(예상) 거절되고, 그 문서 iframe 의 답이 지금 보이는 문서의 최상위로 갈 수 있다.
+  //   그동안의 선출은 최상위 혼자다. 화면이 된 뒤 본문이 iframe 이면 최상위 대기가 유닛 0개 → 다시 뽑기(settle:empty)로 iframe 을 찾는다(예상).
   function toFrames(msg) {
-    if (window.frames.length) bus.emit('frames:out', { to: 'all', msg });
+    if (window.frames.length && !document.prerendering) bus.emit('frames:out', { to: 'all', msg });
   }
 
   //   답: iframe → 최상위.
   function toTop(msg) {
+    if (document.prerendering) return;
     bus.emit('frames:out', { to: 'top', msg: Object.assign({ tag: TAG }, msg) });
   }
 
