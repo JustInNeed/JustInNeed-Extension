@@ -40,6 +40,8 @@
  *   noticeOk → start. 확인 전 시작은 background 가 거절한다(why 'no-notice') — 이 화면은 그걸 먼저 보여 줄 뿐.
  *   기록 화면 아래 "수집 안내 확인함 · 날짜 [수집 안내 보기]"로 언제든 다시 볼 수 있다(그때 카드는 시작 없이 [닫기]만).
  *
+ * 수집 제외 목록을 못 받아 시작이 거절되면(why 'no-excl', #95) 쉬운 말 + status.excl.gateErr 원문을 빨간 줄에.
+ *
  * 화면은 기본이 '불러오는 중…' 이고 첫 render 가 지운다. 스크립트가 안 뜨면 그 문구에서
  * 멈춰 보인다 (빈 화면으로 조용히 실패하지 않게).
  * ========================================================================== */
@@ -202,10 +204,18 @@
         return;
       }
     } catch (e) {
-      show(e.message);
+      await showStartErr(e);
     }
     await refresh();
   });
+
+  // 시작 거절 문구 (#95). 수집 제외 목록을 못 받아 거절(no-excl)이면 쉬운 말 + background 가 남긴 원문
+  async function showStartErr(e) {
+    if (!/: no-excl\)/.test(e.message)) { show(e.message); return; }
+    let raw = '';
+    try { const s2 = await bg({ rbc: 'status' }); raw = s2.excl && s2.excl.gateErr ? ` (${s2.excl.gateErr})` : ''; } catch (e2) { raw = ` (${e2.message})`; }
+    show(`수집 제외 사이트 목록을 서버에서 받지 못해 기록을 시작하지 않았어요. 인터넷 연결을 확인하고 다시 눌러 주세요.${raw}`);
+  }
 
   // 수집 안내 (#95): [확인하고 기록 시작] = 확인 저장 → 시작. 저장이 실패하면 시작하지 않는다(원문은 빨간 줄)
   $('btn-notice-ok').addEventListener('click', async () => {
@@ -218,7 +228,7 @@
       waitReady();
       return;
     } catch (e) {
-      show(e.message);
+      await showStartErr(e);
     }
     $('btn-notice-ok').disabled = false;
     await refresh();

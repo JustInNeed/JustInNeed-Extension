@@ -41,7 +41,7 @@
  *   기록 중에 로그아웃 · 다른 회원으로 연결돼도 기록은 멈추지 않는다. 그 세션의 tester 는 시작 때 값 그대로.
  *
  * --- 첫 기록 전 수집 안내 (#95) --------------------------------------------------
- *   안내를 확인하기 전에는 기록 시작 거절(why 'no-notice'). 막는 곳은 gate 하나 — 팝업 · 웹(JIN_START) · 디버그 패널이 모두 같은 기준.
+ *   안내를 확인하기 전에는 기록 시작 거절(why 'no-notice'). 그다음 수집 제외 목록 확인(bg-service exclGate, why 'no-excl'). 막는 곳은 gate 하나 — 팝업 · 웹(JIN_START) · 디버그 패널이 모두 같은 기준.
  *   팝업이 안내 카드를 보여 주고 [확인하고 기록 시작] → noticeOk 명령 → 'notice' 키에 { v: NOTICE_V, at } → 그다음 start.
  *   이 브라우저에 한 번(회원마다 아님). 안내 내용이 바뀌면 NOTICE_V 를 올린다 → 모두 다시 확인.
  *   내용은 웹 개인정보처리방침(WEB_PRIVACY)과 같은 항목 — 바꾸면 popup.html 안내 카드와 웹 /privacy 를 같이.
@@ -51,7 +51,7 @@
  * 네트워크를 기다리는 일은 엔진 serial 밖(authSerial)에서 한다 — 그동안 기록 조각(flush)이 막히면 안 된다.
  *   그래서 팝업의 whoami · logout 명령은 일을 걸어 두고 바로 답한다. 결과는 팝업이 1초마다 읽는 status 에 나온다.
  * ========================================================================== */
-/* global VERSION, handlers, S, ready, handle */
+/* global VERSION, handlers, S, ready, handle, exclGate, exclState */
 'use strict';
 
 const PROD_API = 'https://api.justinneed.xyz';
@@ -276,7 +276,7 @@ Object.assign(VERSION, {
   async gate() {
     if (!A) return 'no-login';
     if (!noticeAt) return 'no-notice';            // 첫 기록 전 수집 안내 (#95)
-    return null;
+    return exclGate();                            // 이 회원 수집 제외 목록 (#95, bg-service)
   },
   tester() { return A ? { memberId: A.memberId } : null; },
   status() {
@@ -288,6 +288,7 @@ Object.assign(VERSION, {
       web: WEB_SESSIONS,                                       // 팝업 [웹에서 내 기록 보기]가 직접 연다 (#40)
       privacy: WEB_PRIVACY,                                    // 안내 카드의 개인정보처리방침 링크 (#95)
       notice: { ok: !!noticeAt, at: noticeAt, v: NOTICE_V },   // 첫 기록 전 수집 안내 (#95)
+      excl: exclState(),                                       // 시작 거절 원문 (#95, bg-service)
     };
   },
 });

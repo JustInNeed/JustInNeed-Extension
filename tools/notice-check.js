@@ -27,6 +27,7 @@ async function bgGate(local) {
   const ctx = {
     console, setTimeout, clearTimeout, AbortSignal, fetch: async () => { throw new Error('no net'); },
     VERSION: {}, handlers: {}, S: { recording: false }, ready: Promise.resolve(), handle: async () => ({}),
+    exclGate: async () => null, exclState: () => ({ gateErr: null }),   // bg-service 몫은 excl-gate-check.js 에서
     chrome: {
       storage: { local: fakeStore(local), session: fakeStore({}), onChanged: ev() },
       runtime: { onMessageExternal: ev(), onMessage: ev(), getManifest: () => ({ version: '0' }) },
