@@ -99,15 +99,18 @@ function makeBus() {
 
 // 한 탭 = 프레임 나무 + 가짜 background.
 //   spec: { tag, parent(최상위는 없음), script(false = 확장 없는 about:blank 등), units, how(루트 판정), pre(미리 준비 중) }
-//   opt.old = #93 전 코드(postMessage 사슬). opt.delay = 배달 지연(ms) 고르는 함수.
+//   opt.old = #93 전 코드(postMessage 사슬). opt.delay(kind) = 배달 지연(ms) — kind 'post'(postMessage) · 'all'(명령 중계) · 'top'(답 중계).
+//   opt.collect = 선출 마감(SCAN_COLLECT_MS). opt.clock = 가짜 시계(fakeClock) — 주면 타이머 · Date 를 그걸로.
 function makeTab(specs, opt) {
   opt = opt || {};
   const delay = opt.delay || (() => 1);
+  const clock = opt.clock;
+  const setT = clock ? clock.setTimeout : setTimeout;
   const src = opt.old ? FR_OLD : FR_SRC;
   const nodes = specs.map((s) => ({ spec: s, listeners: [], kids: [] }));
   specs.forEach((s, i) => { if (s.parent != null) nodes[s.parent].kids.push(nodes[i]); });
   // postMessage: 받는 프레임의 리스너에 { data, source = 보낸 프레임 } 으로. 확장 없는 프레임은 리스너가 없다.
-  const deliver = (to, data, from) => setTimeout(() => { for (const l of to.listeners) l({ data, source: from }); }, delay());
+  const deliver = (to, data, from) => setT(() => { for (const l of to.listeners) l({ data, source: from }); }, delay('post'));
   const frames = [];
   const listened = [];
   nodes.forEach((n, i) => {
@@ -116,7 +119,7 @@ function makeTab(specs, opt) {
     const bus = makeBus();
     const log = [];
     const RBC = {
-      CFG: { SCAN_RETRY_MAX: 0, SCAN_RETRY_MS: 10, SCAN_COLLECT_MS: 80 },
+      CFG: { SCAN_RETRY_MAX: 0, SCAN_RETRY_MS: 10, SCAN_COLLECT_MS: opt.collect || 80 },
       bus, IS_TOP: s.parent == null, TAG: s.tag, dup: false,
       recorder: { isRecording: () => false, query: () => null },
       stream: { rootInfo: () => (s.how ? { how: s.how } : null) },
@@ -131,9 +134,11 @@ function makeTab(specs, opt) {
     for (const e of ['cmd:scan', 'cmd:start', 'cmd:stop', 'primary:changed', 'frames:out', 'scan:done']) {
       bus.on(e, (d) => log.push([e, d]));
     }
+    for (const e of ['scan:late']) bus.on(e, (d) => log.push([e, d]));
     bus.on('cmd:scan', () => bus.emit('units:scanned', { count: s.units || 0, chars: (s.units || 0) * 100 + i }));
     vm.runInNewContext(src, { window: win, document: { hidden: false, hasFocus: () => true, prerendering: !!s.pre },
-      location: { href: 'https://x.test/' + s.tag }, setTimeout, clearTimeout, URL, Blob: function () {}, console });
+      location: { href: 'https://x.test/' + s.tag }, URL, Blob: function () {}, console,
+      setTimeout: setT, clearTimeout: clock ? clock.clearTimeout : clearTimeout, Date: clock ? clock.Date : Date });
     frames.push({ spec: s, node: n, bus, log, RBC });
   });
   // 가짜 background: 명령은 확장이 있는 모든 프레임에, 답은 최상위에 (지연 무작위 가능)
@@ -142,8 +147,8 @@ function makeTab(specs, opt) {
   for (const f of frames) {
     f.bus.on('frames:out', (d) => {
       relayed.push(d);
-      if (d.to === 'all') for (const g of frames) setTimeout(() => g.RBC.frames.receive(d.msg), delay());
-      else setTimeout(() => topF.RBC.frames.receive(d.msg), delay());
+      if (d.to === 'all') for (const g of frames) setT(() => g.RBC.frames.receive(d.msg), delay('all'));
+      else setT(() => topF.RBC.frames.receive(d.msg), delay('top'));
     });
   }
   // 부모가 보낸 "연결됨" 표시를 바로 넣는다(직접 시험용)
@@ -284,10 +289,12 @@ async function checkFrames() {
 // ---------------------------------------------------------------------------
 // 본문 뽑기: #93 전 코드와 같은 프레임을 고르는가
 // ---------------------------------------------------------------------------
+// 예전 코드와 비교할 때는 마감을 넉넉히(400ms) — 컴퓨터가 느려 타이머가 밀린 가짜 차이를 빼고 "어느 창이 후보인가"만 비교한다.
+//   마감 경계 자체는 아래 checkDeadline 이 가짜 시계로 본다.
 async function elect(specs, old, delay) {
-  const t = makeTab(specs, { old, delay });
+  const t = makeTab(specs, { old, delay, collect: 400 });
   t.top.RBC.frames.doScan();
-  await wait(220);
+  await wait(600);
   return {
     pick: t.top.RBC.frames.primaryTag(),
     scanned: t.frames.filter((g) => count(g, 'cmd:scan') > 0).map((g) => g.spec.tag).sort().join(','),
@@ -332,16 +339,63 @@ async function checkElection() {
       else bad.push({ specs, a, b });
     }));
   }
-  // 10개씩 — 한꺼번에 수백 개를 돌리면 타이머가 밀려 선출 창(80ms)을 넘기는 가짜 차이가 생긴다
-  for (let i = 0; i < jobs.length; i += 10) await Promise.all(jobs.slice(i, i + 10).map((j) => j()));
+  // 20개씩 (탭 40개 동시) — 마감이 넉넉해 느린 컴퓨터에서도 밀리지 않는다
+  for (let i = 0; i < jobs.length; i += 20) await Promise.all(jobs.slice(i, i + 20).map((j) => j()));
   ok(same === N, `무작위 프레임 나무 ${N}개: 고른 primary · scan 받은 프레임 · primary 라고 아는 프레임이 예전과 같음 (${same}/${N})`);
   for (const x of bad.slice(0, 3)) console.log('    다름:', JSON.stringify(x));
+}
+
+// ---------------------------------------------------------------------------
+// 마감(SCAN_COLLECT_MS 400) 경계 — 가짜 시계라 컴퓨터 속도와 상관없이 같은 결과
+// ---------------------------------------------------------------------------
+function fakeClock() {
+  let now = 1e6, seq = 0, q = [];
+  const clock = {
+    setTimeout: (fn, ms) => { q.push({ at: now + (ms || 0), fn, id: ++seq }); return seq; },
+    clearTimeout: (id) => { q = q.filter((x) => x.id !== id); },
+    Date: class extends Date { static now() { return now; } },
+    run(until) {
+      for (;;) {
+        q.sort((a, b) => a.at - b.at || a.id - b.id);
+        const x = q[0];
+        if (!x || x.at > until) break;
+        q.shift(); now = x.at; x.fn();
+      }
+      now = until;
+    },
+    now: () => now,
+  };
+  return clock;
+}
+
+function checkDeadline() {
+  console.log('[마감 400ms 경계 — 가짜 시계]');
+  // 바깥 창에도 유닛이 있다(3개, body) · 본문 iframe 10개(semantic). 본문 iframe 의 답이 at ms 에 최상위에 닿게 한다.
+  const run = (at) => {
+    const clock = fakeClock();
+    const specs = [{ tag: 'top00', units: 3, how: 'body' }, { tag: 'main0', parent: 0, units: 10, how: 'semantic' }];
+    const t = makeTab(specs, { clock, collect: 400, delay: (k) => (k === 'top' ? at - 1 : 1) });
+    const t0 = clock.now();
+    t.top.RBC.frames.doScan();
+    clock.run(t0 + 1000);
+    return { pick: t.top.RBC.frames.primaryTag(), late: t.top.log.filter((x) => x[0] === 'scan:late').map((x) => x[1]),
+      done: t.top.log.find((x) => x[0] === 'scan:done') };
+  };
+  const a = run(399);
+  ok(a.pick === 'main0' && !a.late.length, '본문 iframe 답이 399ms 에 오면 본문 iframe 을 고름');
+  const c = a.done && a.done[1].cands.find((x) => x.tag === 'main0');
+  ok(c && c.ms === 399 && a.done[1].limit === 400, '패널용 후보에 도착 399ms · 마감 400ms 가 실림');
+  const b = run(401);
+  ok(b.pick === 'top00', '본문 iframe 답이 401ms 에 오면 바깥 창을 고름(마감 규칙 그대로)');
+  ok(b.late.length === 1 && b.late[0].tag === 'main0' && b.late[0].ms === 401 && b.late[0].units === 10,
+    '마감 뒤 답은 scan:late 로 알림(본문 iframe · 401ms · 유닛 10)');
 }
 
 (async () => {
   await checkBg();
   await checkFrames();
   await checkElection();
+  checkDeadline();
   console.log(failed ? `실패 ${failed}개` : '전부 통과');
   process.exit(failed ? 1 : 0);
 })();
