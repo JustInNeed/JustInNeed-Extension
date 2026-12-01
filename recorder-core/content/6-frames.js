@@ -27,6 +27,14 @@
  *   지금은 "누가 primary인가"만 알고, 나머지는 각 모듈이 자기 명령을 구독한다.
  *   그래서 각 모듈은 primary 개념 자체를 몰라도 된다.
  *
+ * --- 대기 중 조용히 (#96, 실사용 버전) ------------------------------------------------
+ *   quiet = 기록 전 · 정지 뒤에는 저절로 도는 스캔(부팅 첫 스캔 · 7-observer 복구 · 재시도)을 하지 않는다.
+ *   켜고 끄는 건 11-session(세션 방송 · hello 답의 mode 가 'server' 이고 기록 중이 아님 = 조용히). 데이터 수집 버전은 늘 꺼짐 = 전과 같다.
+ *   null = 아직 모름(hello 답 전) → 전처럼 돈다(본문을 놓치지 않게).
+ *   부팅 첫 스캔(bootScan, 10-boot)이 조용할 때 오면 붙잡아 두고, 기록이 시작돼 조용함이 풀리면 그때 돈다.
+ *   SPA 주소가 바뀐 뒤 스캔(11-session checkUrl)도 bootScan 을 거친다 — 대기 중이면 붙잡아 둔다(#96 검토).
+ *   손으로 부른 스캔(패널 [스캔] · 팝업 ping)은 막지 않는다(디버그 예외). 손 스캔을 하면 미뤄 둔 표시는 지운다.
+ *
  * --- primary 선출 -----------------------------------------------------------
  *   전 프레임에 주입된 뒤 각자 스캔하고, 유닛이 가장 많은 프레임 1개를 고른다.
  *   (네이버 블로그: 본문이 #mainFrame iframe 안 → 그 프레임이 primary)
@@ -56,6 +64,8 @@
   //   늦은 답은 한 "스캔 주기"(손으로 · 처음 부른 doScan 부터 그 재시도 · 다시 뽑기까지) 동안 모아 scan:done 에도 싣는다 —
   //   "첫 시도엔 늦었고 재시도에서 잡혔다"(블로그 PC 에서 보고 싶은 경우)가 화면에 남게. 앞 스캔 번호의 아주 늦은 답도 이 주기 안이면 보인다.
   //   최상위(본 페이지) 후보의 ms 는 중계 시간이 아니라 자기 스캔(rescan) 계산 시간이다 — 자기 답은 send 안에서 바로 모인다.
+  let quiet = null;            // #96 대기 중 조용히: true 조용히 · false 전처럼 · null 아직 모름(전처럼)
+  let bootHeld = false;        // 조용할 때 온 부팅 첫 스캔 — 조용함이 풀리면 돈다
   let scanAt = 0;
   let scanOpen = false;        // 지금 답을 모으는 중인가 (마감 전)
   const scanStarts = new Map(); // 이번 주기의 스캔 번호 → 시작 시각
@@ -141,6 +151,9 @@
         lastScanNo = m.no || 0;
         bus.emit('cmd:scan');                   // primary 아닌 프레임도 돈다 (선출 근거)
         break;
+      case 'quiet':                             // #96 대기 중 조용히 — 모든 프레임
+        applyQuiet(m.on);
+        break;
       case 'primary': {
         isPrimary = (m.tag === TAG);
         primaryKnown = true;
@@ -207,7 +220,8 @@
     if (!IS_TOP) return;                            // 선출은 최상위가 주관한다
     if (RBC.recorder.isRecording()) return;         // BUG-1/2: 기록 중 재스캔 금지
     if (auto && scanTries >= CFG.SCAN_RETRY_MAX) return;
-    if (!auto) scanTries = 0;
+    if (auto && quiet === true) return;             // #96 대기 중 조용히 — 저절로 도는 재시도 · 복구는 멈춘다
+    if (!auto) { scanTries = 0; bootHeld = false; }  // 손 스캔 · 풀린 첫 스캔 = 미뤄 둔 것을 한 셈 (#96 검토)
 
     scanBucket = [];
     clearTimeout(scanTimer);
@@ -370,9 +384,31 @@
   // ==========================================================================
   // 공개
   // ==========================================================================
+  // #96 첫 스캔 (10-boot 부팅 · 11-session SPA 주소 바뀜). 조용하면 붙잡아 둔다
+  function bootScan() {
+    if (quiet === true) { bootHeld = true; return; }
+    doScan();
+  }
+  // #96 조용히 켜고 끄기 (11-session, 최상위). 같은 탭 iframe 에도 'quiet' 명령으로 알린다 — 본문이 iframe 인
+  //   블로그 PC 에서 정지 뒤 그 프레임의 7-observer 가 계속 다시 읽지 않게. 바뀔 때만 보낸다(방송마다 중계하지 않게).
+  //   뒤에 새로 뜬 iframe 은 모름(null) 그대로지만, 스캔 명령을 받기 전엔 유닛이 없어 다시 읽을 것도 없다.
+  function setQuiet(v) {
+    if (quiet === !!v) return;
+    send('quiet', { on: !!v });                   // 자기 프레임에도 적용(run → handleCmd)
+  }
+  // 풀릴 때 붙잡아 둔 첫 스캔을 돌린다 → scan:done → 11-session 합류 (doScan 은 최상위에서만 돈다)
+  function applyQuiet(v) {
+    quiet = !!v;
+    if (!quiet && bootHeld) { bootHeld = false; doScan(); }
+  }
+
   RBC.frames = {
     send,
     doScan,
+    bootScan,                            // #96 10-boot 의 첫 스캔
+    setQuiet,                            // #96 11-session 이 세션 상태로
+    quiet: () => quiet,                  // #96 7-observer · 패널
+    bootHeld: () => bootHeld,            // #96 패널
     receive,                             // 11-session 이 background 중계로 받은 것을 넘긴다 (#93)
     isPrimary: () => isPrimary,
     primaryTag: () => primaryTag,

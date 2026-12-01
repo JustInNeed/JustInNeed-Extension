@@ -198,6 +198,7 @@
         `<b>기록 안 함: ${esc(skipRule.label || skipRule.why)}</b> (규칙 ${esc(skipRule.url)}) — 읽기는 그대로, 구간을 안 엶` +
         (skipRule.closed ? '<br><b style="color:#dc2626">규칙이 늦게 와서 기록 중이던 구간을 닫음 (segend excluded)</b>' : '') + '</div>' : ''}
       ${skipInfoLine()}
+      ${quietLine()}
       ${navHintLine()}
       ${popPerfLine()}
       ${linkMsg ? `<div class="rbc-link">${linkMsg}</div>` : ''}
@@ -529,6 +530,13 @@
     return `<div class="rbc-stat">${esc(k.kind)} <b>${Number(k.n)}</b>개 · ${when}` +
       (k.mine ? '' : ' <span style="color:#999">(로그인한 회원 목록 없음 — 규칙 안 씀)</span>') +
       (k.err ? `<br><span style="color:#dc2626">${esc(k.err)}</span>` : '') + '</div>';
+  }
+
+  // #96 실사용 대기 중 조용히 (6-frames quiet) — 기록 전 · 정지 뒤엔 본문을 저절로 읽지 않는다
+  function quietLine() {
+    if (RBC.frames.quiet() !== true) return '';
+    return '<div class="rbc-stat" style="color:#0369a1">대기 중 — 본문을 저절로 읽지 않음(기록을 시작하면 읽음)' +
+      (RBC.frames.bootHeld() ? ' · 첫 스캔 미룸' : '') + ' · [스캔]은 손으로 됨</div>';
   }
 
   // 팝업 속도 줄 (#66, 실사용만). 마지막으로 연 팝업의 첫 화면 · background 응답(ms). 300ms 넘으면 주황.
