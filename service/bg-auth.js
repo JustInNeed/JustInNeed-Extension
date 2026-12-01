@@ -20,6 +20,7 @@
  *   JIN_CONNECT → { ok, memberId }       코드를 토큰으로 바꿔 저장
  *   JIN_LOGOUT  → { ok }                 토큰 삭제 + 서버에 로그아웃 알림(실패해도 지움)
  *   JIN_START   → { ok, recording, startedAt }   엔진 start 명령 — 팝업 [기록 시작]과 같은 길(로그인 안 했으면 why 'no-login', 수집 안내 확인 전이면 'no-notice' #95) (#81)
+ *   JIN_NOTICE_OK → { ok, at }          수집 안내 확인 저장 — 웹 안내 창 [확인하고 시작] (#95). JIN_STATUS 의 notice = 확인했나
  *   JIN_STOP    → { ok, recording, startedAt }   엔진 stop 명령, reason 'user' — 팝업 정지와 같은 값이라 기록 형식은 그대로 (#81)
  *   recording · startedAt = 웹 사이드바 카드가 몇 초마다 읽는 기록 상태. startedAt 은 기록 시작 시각(ms, 엔진 S.epoch), 기록 중이 아니면 null.
  *   보낸 곳(sender.origin)이 WEB_ORIGINS 가 아니면 거절. manifest externally_connectable 과 같은 목록.
@@ -327,19 +328,22 @@ Object.assign(handlers, {
     return { ok: true };
   },
   // 팝업 안내 카드 [확인하고 기록 시작] (#95). 저장이 실패하면 던진다 → 팝업에 원문, 시작도 안 함
-  async noticeOk() {
-    await authReady;
-    const at = new Date().toISOString();
-    await chrome.storage.local.set({ [K_NOTICE]: { v: NOTICE_V, at } });
-    noticeAt = at;
-    return { ok: true, at };
-  },
+  async noticeOk() { return saveNotice(); },
   // 팝업 [로그아웃]
   async logout() {
     authReady.then(logout).catch((e) => setErr(`로그아웃 실패: ${e.message || e}`));   // 줄에 서지 않는다
     return { ok: true };
   },
 });
+
+// 수집 안내 확인 저장 (#95) — 팝업 noticeOk · 웹 JIN_NOTICE_OK 같은 길. 저장이 실패하면 던진다(시작도 안 함)
+async function saveNotice() {
+  await authReady;
+  const at = new Date().toISOString();
+  await chrome.storage.local.set({ [K_NOTICE]: { v: NOTICE_V, at } });
+  noticeAt = at;
+  return { ok: true, at };
+}
 
 // 웹에 알리는 기록 상태 (#81). 엔진 저장본(S)을 읽은 뒤에 불러야 한다 — 서비스 워커가 막 깼으면 빈 상태라서
 function recState() {
@@ -356,9 +360,14 @@ const EXTERNAL = {
   async JIN_STATUS() {
     await ready;
     return Object.assign(
-      { loggedIn: !!A, memberId: A ? A.memberId : null, version: chrome.runtime.getManifest().version },
+      { loggedIn: !!A, memberId: A ? A.memberId : null, version: chrome.runtime.getManifest().version,
+        notice: !!noticeAt },                     // 수집 안내 확인했나 (#95) — 웹이 [수집 시작] 전에 안내 창을 띄울지 정한다
       recState(),
     );
+  },
+  // 웹 안내 창 [확인하고 시작] (#95). 그다음 웹이 JIN_START 를 보낸다
+  async JIN_NOTICE_OK() {
+    return saveNotice();
   },
   async JIN_START() {
     await ready;

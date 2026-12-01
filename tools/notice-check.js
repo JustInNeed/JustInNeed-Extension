@@ -23,6 +23,7 @@ function fakeStore(init) {
 }
 const ev = () => ({ addListener() {} });
 
+let ext = null;   // 웹 메시지 받는 곳 (onMessageExternal)
 async function bgGate(local) {
   const ctx = {
     console, setTimeout, clearTimeout, AbortSignal, fetch: async () => { throw new Error('no net'); },
@@ -30,7 +31,7 @@ async function bgGate(local) {
     exclGate: async () => null, exclState: () => ({ gateErr: null }),   // bg-service 몫은 excl-gate-check.js 에서
     chrome: {
       storage: { local: fakeStore(local), session: fakeStore({}), onChanged: ev() },
-      runtime: { onMessageExternal: ev(), onMessage: ev(), getManifest: () => ({ version: '0' }) },
+      runtime: { onMessageExternal: { addListener: (f) => { ext = f; } }, onMessage: ev(), getManifest: () => ({ version: '0' }) },
       tabs: { onRemoved: ev(), onUpdated: ev(), onActivated: ev() }, windows: ev(), action: {},
     },
   };
@@ -72,6 +73,16 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   await c.handlers.noticeOk();
   ok(await c.VERSION.gate() === null, 'gate: noticeOk 뒤 → 허락');
   ok(c.chrome.storage.local.d.notice && c.chrome.storage.local.d.notice.v === 1, "'notice' 키에 { v: 1, at } 저장");
+  // 웹 JIN_STATUS · JIN_NOTICE_OK (#95 청크 5)
+  c = await bgGate(Object.assign({}, login));
+  const webAsk = (m) => new Promise((res) => ext(m, { origin: 'https://just-in-need-fe.vercel.app' }, res));
+  let wr = await webAsk({ type: 'JIN_STATUS' });
+  ok(wr.notice === false, `웹 JIN_STATUS.notice = false (${JSON.stringify(wr)})`);
+  wr = await webAsk({ type: 'JIN_NOTICE_OK' });
+  ok(wr.ok && (await c.VERSION.gate()) === null, `웹 JIN_NOTICE_OK → 허락 (${JSON.stringify(wr)})`);
+  ok((await webAsk({ type: 'JIN_STATUS' })).notice === true, '그 뒤 JIN_STATUS.notice = true');
+  const bad = await new Promise((res) => ext({ type: 'JIN_NOTICE_OK' }, { origin: 'https://evil.example' }, res));
+  ok(bad && bad.ok === false, `다른 출처의 JIN_NOTICE_OK 는 거절 (${bad && bad.why})`);
   c = await bgGate(Object.assign({ notice: { v: 1, at: '2026-12-01T00:00:00Z' } }, login));
   ok(await c.VERSION.gate() === null, 'gate: 저장된 확인이 있으면 서비스 워커가 깨도 허락');
   c = await bgGate(Object.assign({ notice: { v: 0, at: '2026-12-01T00:00:00Z' } }, login));
