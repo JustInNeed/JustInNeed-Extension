@@ -4,7 +4,7 @@
 //   2) 시작 방송이 오면: 미뤄 둔 첫 스캔이 돌고 → 선출 → 기록 시작(본문 준비)
 //   3) 기록 중에 열린 문서(hello = start · server): 전처럼 첫 스캔 → 합류
 //   4) 데이터 수집 버전(hello mode download) · hello 답 없음: 전처럼 부팅 첫 스캔
-//   5) 정지 방송 뒤: DOM 이 바뀌어도 재스캔 없음 · 손으로 doScan() 은 됨
+//   5) 정지 방송 뒤: DOM 이 바뀌어도 재스캔 없음 · 손으로 doScan() 은 됨 (+ 대기 중 SPA 주소 바뀜도 미룸)
 // 돌리기: node tools/idle-scan-check.js   (레이아웃 · 실제 크롬 · iframe 블로그는 서현 실측)
 'use strict';
 const fs = require('fs');
@@ -63,6 +63,9 @@ const startMsg = { rbc: 'start', sessionId: 's1', epoch: Date.now(), mode: 'serv
   p.w.document.querySelector('article').insertAdjacentHTML('beforeend', '<p>나중에 붙은 문단입니다. 대기 중에는 이걸 읽으면 안 됩니다. 충분히 긴 글.</p>');
   await wait(4000);
   ok(p.scans() === 0, `실사용 대기: DOM 이 바뀌어도 다시 읽기 없음 (${p.scans()}회)`);
+  p.w.history.pushState({}, '', '/post/2');                       // SPA 글 옮김 (11-session checkUrl, 검토 12-01)
+  await wait(1500);
+  ok(p.scans() === 0 && p.w.RBC.frames.bootHeld() === true, `실사용 대기: SPA 주소가 바뀌어도 읽지 않고 미룸 (${p.scans()}회)`);
   p.msg(startMsg);
   await wait(1200);
   ok(p.w.RBC.frames.quiet() === false && p.w.RBC.units.count() > 0, `시작 방송 → 미뤄 둔 첫 스캔 → 유닛 ${p.w.RBC.units.count()}개`);

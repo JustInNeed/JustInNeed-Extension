@@ -561,7 +561,7 @@
         hint.last = { from: fromKey, to: key, left, t: now };
         bus.emit('nav:hint', Object.assign({}, hint));
       }
-      RBC.frames.doScan();
+      RBC.frames.bootScan();          // #96 실사용 대기 중이면 붙잡아 두고 시작할 때 (검토 12-01 — 전엔 대기 중에도 글을 옮길 때마다 읽었다)
     }, CFG.FIRST_SCAN_DELAY);
   }
 

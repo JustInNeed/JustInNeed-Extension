@@ -260,12 +260,14 @@
     preparing = true;
     if (st) render();
     const t0 = Date.now();
+    let misses = 0;                                    // ping 연속 실패 — 막 새로고침한 탭은 잠깐 답이 없다 (#96 검토)
     const poll = async () => {
       let r = null, err = null;
       try { if (tabId != null) r = await chrome.tabs.sendMessage(tabId, { rbc: 'ping' }); } catch (e) { r = null; err = e; }
       if (r && r.ok && (r.skip || (r.recording && !r.settling))) { window.close(); return; }
       // #96 그냥 닫지 않고 이유를 한 줄 남긴다. 기록은 시작됐으니 다른 탭에서는 이어진다
-      if (!r || !r.ok) { prepDone('이 탭은 기록할 수 없는 화면이에요(크롬 설정 · 확장 화면 · 새로 연 빈 탭 등). 글이 있는 탭으로 가면 기록이 이어져요.', err); return; }
+      if (!r || !r.ok) misses++; else misses = 0;
+      if (misses >= 4) { prepDone('이 탭은 기록할 수 없는 화면이에요(크롬 설정 · 확장 화면 · 새로 연 빈 탭 등). 글이 있는 탭으로 가면 기록이 이어져요.', err); return; }
       if (Date.now() - t0 > PREP_MAX_MS) { prepDone(`본문을 ${PREP_MAX_MS / 1000}초 안에 못 찾았어요. 글이 다 뜨면 이어서 찾아요 — 디버그 패널에서 상태를 볼 수 있어요.`); return; }
       setTimeout(poll, PREP_POLL_MS);
     };
