@@ -275,7 +275,7 @@
   }
 
   // 글 정보 + 유닛 목록. 구간을 열 때, 그리고 기록 중 유닛이 늘었을 때(append).
-  // background 는 pid 합집합으로 합치므로 여러 번 보내도 된다.
+  // background 는 pid 합집합으로 합치므로 여러 번 보내도 된다. 로그에는 바뀐 문단만 쓴다(#91, bg-core pageDelta).
   function emitPage() {
     bus.emit('seg:page', {
       sessionId, pageId: segPageId, segId,
