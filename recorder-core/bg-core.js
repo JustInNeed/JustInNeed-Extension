@@ -515,7 +515,10 @@ function idleAlarmOn() {
 //     bundle session.records(로그 줄 수)가 전체를 쓸 때와 같아야 해서.
 //   전제: 로그 전체가 합쳐질 때만 같다. 서버 청크가 빠진 채 합쳐지면(BE 는 빈 번호가 있어도 받은 만큼 합침)
 //     예전에는 다음 page 기록의 전체 목록이 메웠지만 이제는 그 청크 안의 문단 변경이 빠진다.
-//   기억은 put 이 끝난 뒤(commit)에만 고친다 — 저장 실패면 다음 기록이 다시 쓴다.
+//   기억은 put 이 끝난 뒤(commit)에만 고친다. put 이 실패하면 그 글의 기억을 버린다(forget) → 다음 기록이 전체 + meta.
+//     "실패면 기억을 안 고친다"로는 모자랐다: 기록 줄은 로그에 들어갔는데 뒤따르는 세션 상태 저장이 실패하면
+//     로그엔 새 값, 기억엔 옛 값이 남고, 문단이 옛 값으로 돌아오면 "이미 씀"으로 건너뛰어 마지막 값이 틀어졌다
+//     (retired 의 order 가 살아 있는 수에 따라 갔다 오는 경우, page-delta-check 가 저장 실패 위치를 나눠 찾음).
 //   서비스 워커가 꺼졌다 켜져 기억을 잃으면 그 글은 전체를 한 번 더 쓴다(크기만 늘고 결과는 같음).
 //   한계: retired 의 order = 살아 있는 수 + k 라서 살아 있는 문단이 늘면 retired 전부가 다시 쓰인다(형식 동결).
 //   meta(글 표지: 주소 · 제목 · 설정 · 설명문, 약 3,700자)는 그 글 안 구간(pageId, segId)의 첫 page 기록에만 싣는다.
@@ -552,6 +555,11 @@ function pageDelta(pageId, segId, all, meta) {
       if (!s) mem.pages.set(pageId, (s = new Map()));
       changed.forEach((p, i) => s.set(p.pid, keys[i]));
       mem.segs.add(segKey);
+    },
+    forget() {                                     // 저장이 어디서 실패했든(기록 줄이 들어갔든 아니든) 맞는 쪽
+      if (mem !== PAGE_MEM) return;
+      mem.pages.delete(pageId);
+      for (const k of [...mem.segs]) if (JSON.parse(k)[0] === pageId) mem.segs.delete(k);
     },
   };
 }
@@ -829,9 +837,14 @@ const handlers = {
     const t = tNow();                            // 받은 시각 — 비교에 걸린 시간이 t 에 섞이지 않게 먼저
     const all = m.paragraphs || [];
     const d = pageDelta(m.pageId, m.segId, all, m.meta);
-    await put(Object.assign({ k: 'page', t, pageId: m.pageId, segId: m.segId, tabId },
-      d.needMeta ? { meta: m.meta } : null,      // meta 는 구간 첫 기록에만 (pageDelta 주석)
-      { paragraphs: d.changed }));
+    try {
+      await put(Object.assign({ k: 'page', t, pageId: m.pageId, segId: m.segId, tabId },
+        d.needMeta ? { meta: m.meta } : null,    // meta 는 구간 첫 기록에만 (pageDelta 주석)
+        { paragraphs: d.changed }));
+    } catch (e) {
+      d.forget();                                // 실패는 그대로 던진다(탭 연결 표시) — 기억만 버린다
+      throw e;
+    }
     d.commit();                                  // 로그에 들어간 뒤에만 "썼다"로 기억한다
     await visit(tabId, 'enter');
     return { ok: true, pageWrote: d.changed.length, pageTotal: all.length, pageChars: [d.wroteChars, d.fullChars] };
