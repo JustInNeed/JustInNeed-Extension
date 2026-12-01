@@ -198,6 +198,9 @@
       sessionId: m.sessionId, epoch: m.epoch, query: m.query || null, mode: m.mode || null,
       skip: Array.isArray(m.skip) ? m.skip : [], skipInfo: m.skipInfo || null,
     };
+    // #96 실사용(mode 'server') 기록 전 · 정지 뒤 = 조용히(저절로 도는 스캔 없음). 시작이 오면 풀려 미뤄 둔 첫 스캔이 돈다.
+    //   조용함을 먼저 바꾸고 알린다 — 패널이 session:changed 때 새 값을 그리게.
+    RBC.frames.setQuiet(session.mode === 'server' && !session.recording);
     bus.emit('session:changed', Object.assign({}, session));
     if (m.idle) bus.emit('idle:clock', m.idle);
     if (!session.recording) toastWant = null;             // 보이기 전에 정지됐으면 알림도 안 띄운다 (#49)
@@ -366,6 +369,9 @@
   }
 
   bus.on('scan:done', resync);
+  // #96 부팅: 세션 상태를 먼저 물어 조용히 할지 정한다(10-boot 첫 스캔은 FIRST_SCAN_DELAY 뒤라 대개 그 전에 답이 온다).
+  //   합류는 하지 않는다 — 전처럼 첫 스캔 뒤 scan:done 이 한다(데이터 수집 버전 순서 그대로). 답이 없으면 조용함은 모름 = 전처럼 스캔.
+  toBg({ rbc: 'hello' }).then(applySession);
   // 본문을 못 찾은 문서(로그인 화면 등 글자가 거의 없는 곳)는 scan:done 이 안 와서 위 합류가 없다 →
   //   기록 안 할 주소인지 알리지 못해 아이콘이 회색이 안 됐다(#86, 탭을 오가야 visibilitychange 로 뒤늦게 됨).
   //   첫 재시도 때 · 끝내 실패했을 때 주소만 맞춰 본다. 합류(start)는 하지 않는다 — 본문이 없으니.

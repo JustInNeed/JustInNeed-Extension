@@ -23,6 +23,9 @@
  *   최초 observe 시점엔 본문 루트가 아직 null 이므로, 스캔 성공 후
  *   disconnect → 재 observe 하는 retarget 이 필요하다. 한 번만 걸면 무효가 된다.
  *
+ * --- 실사용 대기 중 (#96) ------------------------------------------------------
+ *   6-frames quiet 가 켜져 있고 기록 중이 아니면 변경을 무시한다(예약 · 재스캔 · 복구 스캔 없음). 감시 자체는 붙어 있다.
+ *
  * --- 기록 중 부하 억제 -------------------------------------------------------
  *   characterData 는 감시하지 않는다 (시계 위젯 하나로도 초당 콜백이 튄다).
  *   디바운스 · 재스캔 최소 간격을 둔다. stream.build() 는 TreeWalker 전체 순회라 너무 잦으면 틱이 흔들린다.
@@ -65,6 +68,7 @@
   function fire() {
     mutTimer = null;
     firstMutAt = 0;
+    if (RBC.frames.quiet() === true && !RBC.recorder.isRecording()) return;   // #96 실사용 대기 중 · 정지 뒤: 다시 읽지 않는다
     if (!RBC.units.count()) {
       // 이 프레임에 본문이 없다. 여기서 재청킹할 것도 없고, 복구 스캔은
       // "아직 아무 프레임도 선출되지 않았을 때"만 돈다.
@@ -83,6 +87,7 @@
 
   mo = new MutationObserver(() => {
     const recording = RBC.recorder.isRecording();
+    if (!recording && RBC.frames.quiet() === true) return;        // #96 조용할 땐 예약도 안 한다(타이머 없음)
     const now = Date.now();
     if (!firstMutAt) firstMutAt = now;
     const debounce = recording ? CFG.MUTATION_DEBOUNCE_REC : CFG.MUTATION_DEBOUNCE;

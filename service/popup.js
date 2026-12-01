@@ -9,7 +9,8 @@
  *   (데이터 수집 버전은 내보내기 전 기록이 진짜 사라지므로 두 번 누르기가 남아 있다.)
  *
  * 기록 시작 뒤 "본문 준비 중": 데이터 수집 버전 popup.js 와 같은 규칙(#19 서현 요청). 시작을 누르면 바로 닫지 않고
- *   이 탭에 ping 을 보내 기록이 실제로 시작되면(recording && !settling) 닫힌다. ping 실패 · PREP_MAX_MS 지남도 닫힌다.
+ *   이 탭에 ping 을 보내 기록이 실제로 시작되면(recording && !settling) 닫힌다.
+ *   ping 실패(기록 못 하는 화면) · PREP_MAX_MS 지남은 닫지 않고 이유를 빨간 줄에 남긴다(#96 — 전엔 말없이 닫혔다).
  *
  * 디버그 패널 보이기는 데이터 수집 버전의 참여 정보 페이지와 같은 키(chrome.storage.local 'ui:panel')에
  *   직접 쓴다. 11-session 이 그 키를 보고 패널을 켠다. 실사용 버전에는 그 페이지가 없어 여기 둔다.
@@ -248,14 +249,24 @@
   // 기록 시작 뒤: 이 탭이 실제로 기록을 시작할 때까지 기다렸다 닫는다 (데이터 수집 popup.js 와 같은 값).
   //   페이지 쪽 최대 대기(SETTLE_MAX_MS 6초)보다 길게 — 그 안에 대개 풀린다.
   const PREP_MAX_MS = 8000, PREP_POLL_MS = 300;
+  // #96 본문 준비를 못 끝내고 멈춤 — 이유를 보여 주고 버튼을 되살린다(창은 사용자가 닫는다). 원문(err)이 있으면 같이
+  function prepDone(text, err) {
+    preparing = false;
+    $('btn-rec').disabled = false;
+    show(err ? `${text} (${err.message || err})` : text);
+    if (st) render();
+  }
   function waitReady() {
     preparing = true;
     if (st) render();
     const t0 = Date.now();
     const poll = async () => {
-      let r = null;
-      try { if (tabId != null) r = await chrome.tabs.sendMessage(tabId, { rbc: 'ping' }); } catch (e) { r = null; }
-      if (!r || !r.ok || r.skip || (r.recording && !r.settling) || Date.now() - t0 > PREP_MAX_MS) { window.close(); return; }
+      let r = null, err = null;
+      try { if (tabId != null) r = await chrome.tabs.sendMessage(tabId, { rbc: 'ping' }); } catch (e) { r = null; err = e; }
+      if (r && r.ok && (r.skip || (r.recording && !r.settling))) { window.close(); return; }
+      // #96 그냥 닫지 않고 이유를 한 줄 남긴다. 기록은 시작됐으니 다른 탭에서는 이어진다
+      if (!r || !r.ok) { prepDone('이 탭은 기록할 수 없는 화면이에요(크롬 설정 · 확장 화면 · 새로 연 빈 탭 등). 글이 있는 탭으로 가면 기록이 이어져요.', err); return; }
+      if (Date.now() - t0 > PREP_MAX_MS) { prepDone(`본문을 ${PREP_MAX_MS / 1000}초 안에 못 찾았어요. 글이 다 뜨면 이어서 찾아요 — 디버그 패널에서 상태를 볼 수 있어요.`); return; }
       setTimeout(poll, PREP_POLL_MS);
     };
     setTimeout(poll, PREP_POLL_MS);

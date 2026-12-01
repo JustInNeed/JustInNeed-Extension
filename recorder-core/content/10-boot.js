@@ -16,6 +16,7 @@
  *   늦게 붙는 사이트가 있어 FIRST_SCAN_DELAY 만큼 기다린다.
  *   그때도 못 잡으면 6-frames 의 재시도와 7-observer 의 복구가 받는다.
  *   최상위 프레임만 스캔을 주관한다(doScan 안에서 걸러진다).
+ *   실사용 버전은 기록 전이면 이 스캔도 돌지 않는다(#96 — 6-frames bootScan).
  * ========================================================================== */
 (() => {
   'use strict';
@@ -23,8 +24,9 @@
   if (!RBC || RBC.dup) return;
   const { CFG } = RBC;
 
+  // #96: 실사용 버전 대기 중이면 6-frames 가 이 첫 스캔을 붙잡아 두었다가 기록이 시작되면 돌린다(6-frames 헤더 "대기 중 조용히").
   function boot() {
-    setTimeout(() => RBC.frames.doScan(), CFG.FIRST_SCAN_DELAY);
+    setTimeout(() => RBC.frames.bootScan(), CFG.FIRST_SCAN_DELAY);
   }
 
   if (document.readyState === 'loading') {

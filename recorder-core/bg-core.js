@@ -928,7 +928,7 @@ const handlers = {
 //   명령(to 'all')의 배달 실패는 버린다 — content script 없는 프레임만 있는 탭 등 정상인 경우다.
 //   답(to 'top')의 배달 실패는 이상(최상위 content script 고아 등)이라 크롬 오류 원문을 답에 싣는다 → iframe 의 11-session 이
 //   패널 연결 표시(relay/bg: …)에 남긴다. 그래서 답은 배달을 기다린다(serial 밖이라 다른 메시지를 막지 않는다).
-const RELAY_CMD = new Set(['scan', 'primary', 'focus', 'query', 'chunk', 'start', 'stop', 'overlay', 'list', 'label', 'evallist']);
+const RELAY_CMD = new Set(['scan', 'primary', 'focus', 'query', 'chunk', 'start', 'stop', 'overlay', 'list', 'label', 'evallist', 'quiet']);   // quiet = #96
 const RELAY_RES = new Set(['scan', 'stat', 'reelect', 'list']);
 async function relay(m, sender) {
   const tabId = sender && sender.tab ? sender.tab.id : null;
