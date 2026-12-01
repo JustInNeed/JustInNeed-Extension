@@ -349,9 +349,24 @@
         (s.sampleMs.clipped ? ` · <span style="color:#c2410c">잘려 안 보인 조각 ${s.sampleMs.clipped} (vis 제외)</span>` : '') : ''}
       ${s.title ? `<br><span style="color:#555">제목: ${esc(s.title.text.slice(0, 40))}</span>` +
         ` <span style="color:#999">(${s.title.from === 'seg' ? '이 구간에 기록됨' : esc(s.title.from)})</span>` : ''}
+      ${pageLine(s.page)}
       ${unfoldLine(s.unfold)}
       ${s.tag !== TAG ? `<br><span style="color:#999">frame ${esc(s.tag)}</span>` : ''}
     `);
+  }
+
+  // page 기록에 실제로 쓴 문단 (#91). 탭은 글이 바뀔 때마다 전체 목록을 보내고 background 는 바뀐 것만 쓴다.
+  //   정상: 처음 한 번만 "쓴 = 받은", 그 뒤로는 쓴 수가 받은 수보다 훨씬 작다. 두 번째부터 누적이 같으면 빨갛게.
+  //   글자 줄은 글자 수가 온 때만 — 업데이트 순간 옛 iframe 의 stat 에는 page.chars 가 없다. 없다고 오류가 나면
+  //   상태줄 전체가 안 그려진다(Codex 검토, 실제 함수에 옛 메시지를 넣어 재현).
+  function pageLine(p) {
+    if (!p || !Array.isArray(p.last)) return '';
+    const bad = p.n > 1 && p.wrote >= p.total;
+    const c = Array.isArray(p.chars) && p.chars.length === 2 ? p.chars : null;
+    return `<br><span style="color:${bad ? '#dc2626' : '#555'}">page 기록 ${p.n}번 · 이번 바뀐 문단 ${p.last[0]} / 전체 ${p.last[1]}` +
+      ` · 누적 ${p.wrote} / ${p.total}${p.total ? ` (${Math.round(100 * p.wrote / p.total)}%)` : ''}` +
+      (c ? `<br>　글자: 쓴 ${Number(c[0]).toLocaleString()} / 옛 방식이었다면 ${Number(c[1]).toLocaleString()}` +
+        `${c[1] ? ` (${Math.round(100 * c[0] / c[1])}%)` : ''}` : '') + '</span>';
   }
 
   function showList(list) {

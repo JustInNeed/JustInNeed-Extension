@@ -20,6 +20,8 @@
  * --- 기록 로그: 테스트 버전과 실사용 버전이 같은 데이터를 갖는 이유 ----------
  *   들어온 것은 전부 record 하나로 만들어 로그에 순서대로 쌓는다(put).
  *   가공하지 않는다. 모드가 달라도 put 까지는 완전히 같다.
+ *   예외 하나(#91): page 기록의 paragraphs 는 그 글에서 직전 page 기록 이후 바뀐 문단만, meta 는 구간 첫 기록에만 쓴다(pageDelta 주석).
+ *   assemble() 이 pid 마다 마지막 값을 쓰므로 합친 결과는 전체를 쓸 때와 같다. 로그 한 줄 = 문단 전체가 아니다.
  *
  *     content script ──page/flush──▶ put() ──▶ rec:00000001, rec:00000002, ...
  *                                              │
@@ -502,6 +504,67 @@ function idleAlarmOn() {
 }
 
 // ============================================================================
+// pageDelta — page 기록에 바뀐 문단만 쓰기 (#91)
+//   탭은 글이 바뀔 때마다 문단 목록 전체(살아 있는 것 + retired)를 보낸다. 그걸 그대로 쓰면 ChatGPT 처럼 답이
+//   흘러나오는 글은 로그 · 서버 청크가 제곱으로 불어났다(BE 세션 548: 약 25만 자 목록을 143번).
+//   그래서 같은 글(pageId)에서 직전에 로그에 쓴 값과 문단 하나를 통째로(JSON) 비교해 한 칸이라도 다른 것만 쓴다.
+//   order 만 바뀐 문단 · retired 로 바뀐 문단도 다르므로 쓴다.
+//   합친 결과가 전체를 쓸 때와 같은 이유: assemble()(그리고 BE ChunkAssembler)은 pid 마다 마지막 값을 쓰고
+//     자리는 처음 들어온 자리다. 안 쓴 문단은 직전에 쓴 값 = 그 값 그대로이고, 새 pid 가 처음 들어오는 기록도 같다.
+//   page 기록 자체는 언제나 쓴다(바뀐 문단이 0개여도) — 글 · 구간의 첫 기록(meta · segments)과
+//     bundle session.records(로그 줄 수)가 전체를 쓸 때와 같아야 해서.
+//   전제: 로그 전체가 합쳐질 때만 같다. 서버 청크가 빠진 채 합쳐지면(BE 는 빈 번호가 있어도 받은 만큼 합침)
+//     예전에는 다음 page 기록의 전체 목록이 메웠지만 이제는 그 청크 안의 문단 변경이 빠진다.
+//   기억은 put 이 끝난 뒤(commit)에만 고친다. put 이 실패하면 그 글의 기억을 버린다(forget) → 다음 기록이 전체 + meta.
+//     "실패면 기억을 안 고친다"로는 모자랐다: 기록 줄은 로그에 들어갔는데 뒤따르는 세션 상태 저장이 실패하면
+//     로그엔 새 값, 기억엔 옛 값이 남고, 문단이 옛 값으로 돌아오면 "이미 씀"으로 건너뛰어 마지막 값이 틀어졌다
+//     (retired 의 order 가 살아 있는 수에 따라 갔다 오는 경우, page-delta-check 가 저장 실패 위치를 나눠 찾음).
+//   서비스 워커가 꺼졌다 켜져 기억을 잃으면 그 글은 전체를 한 번 더 쓴다(크기만 늘고 결과는 같음).
+//   한계: retired 의 order = 살아 있는 수 + k 라서 살아 있는 문단이 늘면 retired 전부가 다시 쓰인다(형식 동결).
+//   meta(글 표지: 주소 · 제목 · 설정 · 설명문, 약 3,700자)는 그 글 안 구간(pageId, segId)의 첫 page 기록에만 싣는다.
+//     assemble 은 meta 를 글의 첫 page 기록에서, 구간 주소(segments.url)를 그 글 안 구간의 첫 page 기록에서만 읽는다
+//     — 글의 첫 기록은 언제나 그 글 안 어떤 구간의 첫 기록이다. 기억을 잃으면(워커 재시작) 다시 싣는다(안전 쪽).
+//   패널용 글자 수: wroteChars = 이번에 실제로 쓴 문단 + meta, fullChars = 옛 방식(meta + 문단 전체)이었다면.
+// ============================================================================
+let PAGE_MEM = { sessionId: null, pages: new Map(), segs: new Set() };   // pageId → Map(pid → JSON) · meta 를 실은 [pageId, segId]
+function pageDelta(pageId, segId, all, meta) {
+  if (PAGE_MEM.sessionId !== S.sessionId) PAGE_MEM = { sessionId: S.sessionId, pages: new Map(), segs: new Set() };
+  const mem = PAGE_MEM;
+  const sent = mem.pages.get(pageId);
+  const segKey = JSON.stringify([pageId, segId]);
+  const needMeta = !mem.segs.has(segKey);
+  const changed = [], keys = [];
+  const metaChars = meta === undefined ? 0 : JSON.stringify(meta).length;
+  let wroteChars = needMeta ? metaChars : 0, fullChars = metaChars;
+  const last = new Map();                          // 한 목록 안에 같은 pid 가 두 번이면 assemble 처럼 뒤의 값 (자리는 앞)
+  for (const p of all) {
+    const j = JSON.stringify(p);                   // 문단마다 한 번만 글자로 바꾼다
+    fullChars += j.length;
+    last.set(p.pid, { p, j });
+  }
+  for (const { p, j } of last.values()) {
+    if (sent && sent.get(p.pid) === j) continue;
+    changed.push(p); keys.push(j);
+    wroteChars += j.length;
+  }
+  return {
+    changed, needMeta, wroteChars, fullChars,
+    commit() {
+      if (mem !== PAGE_MEM) return;                // 그사이 새 세션
+      let s = mem.pages.get(pageId);
+      if (!s) mem.pages.set(pageId, (s = new Map()));
+      changed.forEach((p, i) => s.set(p.pid, keys[i]));
+      mem.segs.add(segKey);
+    },
+    forget() {                                     // 저장이 어디서 실패했든(기록 줄이 들어갔든 아니든) 맞는 쪽
+      if (mem !== PAGE_MEM) return;
+      mem.pages.delete(pageId);
+      for (const k of [...mem.segs]) if (JSON.parse(k)[0] === pageId) mem.segs.delete(k);
+    },
+  };
+}
+
+// ============================================================================
 // assemble — 로그 → bundle. 순수 함수 (storage 를 안 만진다).
 //   BE 가 같은 함수를 Java 로 옮겨 쓴다(JustInNeed-BE ChunkAssembler.java, #34). 여기를 바꾸면 그쪽과
 //   정답 파일(BE src/test/resources/chunk-assembly/, tools/chunks-to-bundle.js 로 다시 만듦)도 같이 바꾼다.
@@ -770,12 +833,21 @@ const handlers = {
     const known = new Set(S.pagePids[m.pageId] || []);
     for (const p of m.paragraphs || []) known.add(p.pid);
     S.pagePids[m.pageId] = [...known];
-    await put({
-      k: 'page', t: tNow(), pageId: m.pageId, segId: m.segId, tabId,
-      meta: m.meta, paragraphs: m.paragraphs || [],
-    });
+    // 로그에는 바뀐 문단만 쓴다 (#91, 위 pageDelta 주석). 탭은 여전히 전체 목록을 보낸다.
+    const t = tNow();                            // 받은 시각 — 비교에 걸린 시간이 t 에 섞이지 않게 먼저
+    const all = m.paragraphs || [];
+    const d = pageDelta(m.pageId, m.segId, all, m.meta);
+    try {
+      await put(Object.assign({ k: 'page', t, pageId: m.pageId, segId: m.segId, tabId },
+        d.needMeta ? { meta: m.meta } : null,    // meta 는 구간 첫 기록에만 (pageDelta 주석)
+        { paragraphs: d.changed }));
+    } catch (e) {
+      d.forget();                                // 실패는 그대로 던진다(탭 연결 표시) — 기억만 버린다
+      throw e;
+    }
+    d.commit();                                  // 로그에 들어간 뒤에만 "썼다"로 기억한다
     await visit(tabId, 'enter');
-    return { ok: true };
+    return { ok: true, pageWrote: d.changed.length, pageTotal: all.length, pageChars: [d.wroteChars, d.fullChars] };
   },
 
   // timeline 조각. 세션이 멈춘 뒤에 도착해도 받는다 — 정지 직전 조각이 늦게 온다.
