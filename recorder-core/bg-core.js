@@ -20,7 +20,7 @@
  * --- 기록 로그: 테스트 버전과 실사용 버전이 같은 데이터를 갖는 이유 ----------
  *   들어온 것은 전부 record 하나로 만들어 로그에 순서대로 쌓는다(put).
  *   가공하지 않는다. 모드가 달라도 put 까지는 완전히 같다.
- *   예외 하나(#91): page 기록의 paragraphs 는 그 글에서 직전 page 기록 이후 바뀐 문단만 쓴다(pageDelta 주석).
+ *   예외 하나(#91): page 기록의 paragraphs 는 그 글에서 직전 page 기록 이후 바뀐 문단만, meta 는 구간 첫 기록에만 쓴다(pageDelta 주석).
  *   assemble() 이 pid 마다 마지막 값을 쓰므로 합친 결과는 전체를 쓸 때와 같다. 로그 한 줄 = 문단 전체가 아니다.
  *
  *     content script ──page/flush──▶ put() ──▶ rec:00000001, rec:00000002, ...
@@ -518,12 +518,16 @@ function idleAlarmOn() {
 //   기억은 put 이 끝난 뒤(commit)에만 고친다 — 저장 실패면 다음 기록이 다시 쓴다.
 //   서비스 워커가 꺼졌다 켜져 기억을 잃으면 그 글은 전체를 한 번 더 쓴다(크기만 늘고 결과는 같음).
 //   한계: retired 의 order = 살아 있는 수 + k 라서 살아 있는 문단이 늘면 retired 전부가 다시 쓰인다(형식 동결).
+//   meta(글 표지: 주소 · 제목 · 설정 · 설명문, 약 3,700자)는 구간(segId)의 첫 page 기록에만 싣는다.
+//     assemble 은 meta 를 글의 첫 page 기록에서, 구간 주소(segments.url)를 구간의 첫 page 기록에서만 읽는다
+//     — 글의 첫 기록은 언제나 어떤 구간의 첫 기록이다. 기억을 잃으면(워커 재시작) 다시 싣는다(안전 쪽).
 // ============================================================================
-let PAGE_MEM = { sessionId: null, pages: new Map() };   // pageId → Map(pid → JSON)
-function pageDelta(pageId, all) {
-  if (PAGE_MEM.sessionId !== S.sessionId) PAGE_MEM = { sessionId: S.sessionId, pages: new Map() };
+let PAGE_MEM = { sessionId: null, pages: new Map(), segs: new Set() };   // pageId → Map(pid → JSON) · meta 를 실은 segId
+function pageDelta(pageId, segId, all) {
+  if (PAGE_MEM.sessionId !== S.sessionId) PAGE_MEM = { sessionId: S.sessionId, pages: new Map(), segs: new Set() };
   const mem = PAGE_MEM;
   const sent = mem.pages.get(pageId);
+  const needMeta = !mem.segs.has(segId);
   const changed = [], keys = [];
   const last = new Map();                          // 한 목록 안에 같은 pid 가 두 번이면 assemble 처럼 뒤의 값 (자리는 앞)
   for (const p of all) last.set(p.pid, p);
@@ -533,12 +537,13 @@ function pageDelta(pageId, all) {
     changed.push(p); keys.push(j);
   }
   return {
-    changed,
+    changed, needMeta,
     commit() {
       if (mem !== PAGE_MEM) return;                // 그사이 새 세션
       let s = mem.pages.get(pageId);
       if (!s) mem.pages.set(pageId, (s = new Map()));
       changed.forEach((p, i) => s.set(p.pid, keys[i]));
+      mem.segs.add(segId);
     },
   };
 }
@@ -814,11 +819,10 @@ const handlers = {
     S.pagePids[m.pageId] = [...known];
     // 로그에는 바뀐 문단만 쓴다 (#91, 위 pageDelta 주석). 탭은 여전히 전체 목록을 보낸다.
     const all = m.paragraphs || [];
-    const d = pageDelta(m.pageId, all);
-    await put({
-      k: 'page', t: tNow(), pageId: m.pageId, segId: m.segId, tabId,
-      meta: m.meta, paragraphs: d.changed,
-    });
+    const d = pageDelta(m.pageId, m.segId, all);
+    await put(Object.assign({ k: 'page', t: tNow(), pageId: m.pageId, segId: m.segId, tabId },
+      d.needMeta ? { meta: m.meta } : null,      // meta 는 구간 첫 기록에만 (pageDelta 주석)
+      { paragraphs: d.changed }));
     d.commit();                                  // 로그에 들어간 뒤에만 "썼다"로 기억한다
     await visit(tabId, 'enter');
     return { ok: true, pageWrote: d.changed.length, pageTotal: all.length };

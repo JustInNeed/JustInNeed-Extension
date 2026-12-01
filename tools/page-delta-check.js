@@ -103,7 +103,7 @@ async function scenario() {
     const all = pg.list();
     if (rnd() < 0.05) bg = w.boot();                   // 서비스 워커 재시작
     if (rnd() < 0.05) w.failOnce();                    // 다음 저장 하나 실패
-    const m = { rbc: 'page', sessionId, pageId, segId, meta: { url: 'https://x/' + pageId, n: i }, paragraphs: JSON.parse(JSON.stringify(all)) };
+    const m = { rbc: 'page', sessionId, pageId, segId, meta: { url: 'https://x/' + pageId + '?s=' + segId, n: i }, paragraphs: JSON.parse(JSON.stringify(all)) };
     let r = null;
     try { r = await bg.handle(m, { tab: { id: tabId } }); } catch (e) { /* 저장 실패 — 탭은 다음에 다시 보낸다 */ }
     if (r && r.ok) { wrote += r.pageWrote; total += r.pageTotal; }
@@ -113,7 +113,8 @@ async function scenario() {
     if (r && r.ok && !pageRec) {                       // 안 쓰고 넘김 → 옛 방식이면 썼을 기록
       baseLog.push({ seq: -1, k: 'page', t: i, pageId, segId, tabId, meta: m.meta, paragraphs: JSON.parse(JSON.stringify(all)) });
     }
-    for (const x of fresh) baseLog.push(x.k === 'page' ? Object.assign({}, x, { paragraphs: JSON.parse(JSON.stringify(all)) }) : x);
+    // 옛 방식 = page 기록마다 meta 와 전체 목록 (실제 기록의 meta 는 구간 첫 기록에만 있으므로 베끼지 않고 넣는다)
+    for (const x of fresh) baseLog.push(x.k === 'page' ? Object.assign({}, x, { meta: m.meta, paragraphs: JSON.parse(JSON.stringify(all)) }) : x);
     // 기록된 문단을 참조하는 틱 (안 버려지게)
     const pids = pg.pids();
     if (pids.length) {
@@ -129,7 +130,7 @@ async function scenario() {
   const delta = bg.assemble(log);
   const base = bg.assemble(baseLog);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(delta)), JSON.parse(JSON.stringify(base)));
-  const chars = (l) => l.filter((x) => x.k === 'page').reduce((n, x) => n + JSON.stringify(x.paragraphs).length, 0);
+  const chars = (l) => l.filter((x) => x.k === 'page').reduce((n, x) => n + JSON.stringify([x.meta, x.paragraphs]).length, 0);
   return { wrote, total, deltaChars: chars(log), fullChars: chars(baseLog) };
 }
 
