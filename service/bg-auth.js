@@ -148,7 +148,7 @@ async function saveAuth() {
   else await chrome.storage.local.remove(K_AUTH);
   const was = savedMember;
   savedMember = A ? A.memberId : null;
-  if (was != null && was !== savedMember) stopForLogout();
+  if (was !== savedMember) stopForLogout();      // 로그아웃 중 기록이 이어지다 다른 회원이 연결된 경우도 (검토 12-01)
 }
 
 // 로그아웃 · 다른 회원 · 로그인 끝남 → 기록 정지 (#95). 엔진 줄(serial)에 걸어만 두고 기다리지 않는다

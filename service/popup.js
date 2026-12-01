@@ -109,6 +109,7 @@
     $('login-sink').textContent = k && k.queued ? `보내지 못한 청크 ${k.queued}개가 있어요 — 로그인하면 보내요 (3일 지나면 지워져요)` : '';
     $('login-sink').hidden = !(k && k.queued);
     if (needLogin) { $('v-notice').hidden = true; return; }
+    if (st.recording && noticeMode === 'start') noticeMode = null;   // 다른 곳(웹)에서 시작됨 — 정지 뒤 카드가 다시 뜨지 않게
     const noticeOn = !!noticeMode && !st.recording;
     $('v-notice').hidden = !noticeOn;
     $('v-main').hidden = noticeOn;
@@ -214,6 +215,7 @@
 
   // 시작 거절 문구 (#95). 수집 제외 목록을 못 받아 거절(no-excl)이면 쉬운 말 + background 가 남긴 원문
   async function showStartErr(e) {
+    if (/: no-notice\)/.test(e.message)) { noticeMode = 'start'; show(null); if (st) render(); return; }   // 안내 판이 바뀐 직후 등 — 카드로
     if (!/: no-excl\)/.test(e.message)) { show(e.message); return; }
     let raw = '';
     try { const s2 = await bg({ rbc: 'status' }); raw = s2.excl && s2.excl.gateErr ? ` (${s2.excl.gateErr})` : ''; } catch (e2) { raw = ` (${e2.message})`; }

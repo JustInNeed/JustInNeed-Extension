@@ -279,6 +279,7 @@
       const b = el.getBoundingClientRect();
       d.style.cssText = `display:block;left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px;`;
       if (i >= nT + tbls.length + lays.length) {
+        if (el.checkVisibility && !el.checkVisibility()) { d.style.display = 'none'; continue; }   // 접힌 칸 속 (표와 같은 기준)
         d.className = 'rbc-art-box edit';
         d.firstChild.textContent = `편집 칸 · 글 ${eds[i - nT - tbls.length - lays.length].chars}자 기록됨 (입력창이면 새는 것)`;
         continue;
