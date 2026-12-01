@@ -137,7 +137,7 @@
   // background 는 바뀐 문단만 로그에 쓰고 몇 개 썼는지 돌려준다(#91, bg-core pageDelta). 패널에 보이도록 알린다.
   bus.on('seg:page', (d) => toBg(Object.assign({ rbc: 'page' }, d)).then((r) => {
     if (r && r.ok && r.pageTotal != null) {
-      bus.emit('page:stored', { segId: d.segId, wrote: r.pageWrote, total: r.pageTotal });
+      bus.emit('page:stored', { segId: d.segId, wrote: r.pageWrote, total: r.pageTotal, chars: r.pageChars || [0, 0] });
     }
   }).catch((e) => console.warn('[RBC] page:stored 표시 실패', e)));
   bus.on('seg:flush', (d) => toBg(Object.assign({ rbc: 'flush' }, d)));

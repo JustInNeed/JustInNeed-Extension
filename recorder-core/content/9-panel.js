@@ -361,7 +361,9 @@
     if (!p) return '';
     const bad = p.n > 1 && p.wrote >= p.total;
     return `<br><span style="color:${bad ? '#dc2626' : '#555'}">page 기록 ${p.n}번 · 이번 바뀐 문단 ${p.last[0]} / 전체 ${p.last[1]}` +
-      ` · 누적 ${p.wrote} / ${p.total}${p.total ? ` (${Math.round(100 * p.wrote / p.total)}%)` : ''}</span>`;
+      ` · 누적 ${p.wrote} / ${p.total}${p.total ? ` (${Math.round(100 * p.wrote / p.total)}%)` : ''}` +
+      `<br>　글자: 쓴 ${p.chars[0].toLocaleString()} / 옛 방식이었다면 ${p.chars[1].toLocaleString()}` +
+      `${p.chars[1] ? ` (${Math.round(100 * p.chars[0] / p.chars[1])}%)` : ''}</span>`;
   }
 
   function showList(list) {

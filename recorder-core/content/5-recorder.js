@@ -123,7 +123,7 @@
   let tickCount = 0;
   let segTicks = 0;                   // 이 구간에서 기록한 틱 수 (패널 표시용)
   let segEvents = 0;                  // 이 구간에서 기록한 이벤트 수 (패널 표시용)
-  let segPage = null;                 // 이 구간 page 기록 (#91 패널 표시용): { n, wrote, total, last: [쓴, 받은] }
+  let segPage = null;                 // 이 구간 page 기록 (#91 패널 표시용): { n, wrote, total, last: [쓴, 받은], chars: [쓴 글자, 옛 방식 글자] }
 
   let prevScrollY = window.scrollY;
   let prevTickTime = null;
@@ -586,8 +586,9 @@
   // background 가 page 기록에 바뀐 문단만 썼다 (#91). 11-session 이 응답을 알린다. 다른 구간 것(늦게 온 응답)은 버린다.
   bus.on('page:stored', (d) => {
     if (!recording || !d || d.segId !== segId) return;
-    const p = segPage || (segPage = { n: 0, wrote: 0, total: 0, last: null });
+    const p = segPage || (segPage = { n: 0, wrote: 0, total: 0, last: null, chars: [0, 0] });
     p.n++; p.wrote += d.wrote; p.total += d.total; p.last = [d.wrote, d.total];
+    p.chars = [p.chars[0] + d.chars[0], p.chars[1] + d.chars[1]];
     emitStat();
   });
 
