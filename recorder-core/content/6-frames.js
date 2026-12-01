@@ -3,7 +3,8 @@
  *
  * 소유: isPrimary, primaryTag, seenMsg, scanBucket/Timer/Tries
  * 의존(직접 호출): 0-core, 1-stream(rootInfo), 2-units, 5-recorder
- * 발행: cmd:*, primary:changed, scan:progress, scan:failed, scan:done, frames:out(#93 → 11-session 중계)
+ * 발행: cmd:*, primary:changed, scan:progress, scan:failed, scan:done, scan:late(#93 마감 뒤 답 — 패널 진단용),
+ *       frames:out(#93 → 11-session 중계)
  * 구독: units:scanned, units:list, stat, export:ready,
  *       focus:broadcast, settle:empty
  *
@@ -49,6 +50,11 @@
   let scanTries = 0;
   let scanNo = 0;              // 최상위: 지금 스캔 번호. 같은 번호의 답만 모은다(#93 — 앞 스캔의 늦은 답이 섞이지 않게)
   let lastScanNo = 0;          // 이 프레임이 받은 마지막 scan 명령 번호 (답에 싣는다)
+  // 답 도착 시간 (#93 청크 4): 스캔 시작부터 몇 ms 만에 왔는지 후보마다 패널에 보인다. 마감(SCAN_COLLECT_MS) 뒤에 온
+  //   같은 스캔의 답은 뽑기에 안 넣고 scan:late 로 패널에만 알린다 — iframe 이 답을 안 한 건지 늦게 한 건지 가르려고.
+  //   이미 정한 primary · 시작한 기록은 바꾸지 않는다(진단용). 중계가 background 를 거치므로 마감 여유를 실측하려는 것.
+  let scanAt = 0;
+  let scanOpen = false;        // 지금 답을 모으는 중인가 (마감 전)
 
   // 선출 전에 온 start 보관 (#93, iframe 만). 중계라 순서는 지켜질 것(예상)이지만, primary 보다 start 가 먼저 오면
   //   이 프레임은 아직 primary 가 아니라 start 를 버리게 된다 → primary 를 한 번도 못 받은 iframe 은 들고 있다가
@@ -200,9 +206,12 @@
 
     scanBucket = [];
     clearTimeout(scanTimer);
+    scanAt = Date.now();
+    scanOpen = true;                                // 최상위 자기 답은 send 안에서 바로 모인다 → 먼저 연다
     send('scan', { no: ++scanNo });
 
     scanTimer = setTimeout(() => {
+      scanOpen = false;
       if (!scanBucket.length) {
         if (scanTries < CFG.SCAN_RETRY_MAX) {
           scanTries++;
@@ -232,8 +241,9 @@
         chars: win.chars,
         root: win.root || null,
         // 패널 뽑기 줄 (#47): 후보 전부 + 옛 규칙이었으면 고를 프레임
-        cands: scanBucket.map(c => ({ tag: c.tag, units: c.units, chars: c.chars,
+        cands: scanBucket.map(c => ({ tag: c.tag, units: c.units, chars: c.chars, ms: c.ms,
           how: (c.root && c.root.how) || null, top: c.tag === TAG, host: hostOf(c.href) })),
+        limit: CFG.SCAN_COLLECT_MS,                   // 마감 (패널이 도착 ms 와 같이 보인다)
         old: old.tag,
       });
     }, CFG.SCAN_COLLECT_MS);
@@ -271,7 +281,14 @@
 
   function collectScan(m) {
     if (m.no !== scanNo) return;                     // 앞 스캔의 늦은 답 (#93)
-    if (m.units > 0) scanBucket.push(m);
+    if (!(m.units > 0)) return;
+    const ms = Date.now() - scanAt;
+    if (!scanOpen) {                                  // 이번 스캔 답인데 마감 뒤 (위 scanAt 주석)
+      bus.emit('scan:late', { tag: m.tag, units: m.units, chars: m.chars, ms, limit: CFG.SCAN_COLLECT_MS,
+        how: (m.root && m.root.how) || null, top: m.tag === TAG, host: hostOf(m.href) });
+      return;
+    }
+    scanBucket.push(Object.assign({}, m, { ms }));
   }
 
   // ==========================================================================
