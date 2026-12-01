@@ -3,7 +3,7 @@
  *
  * 소유: isPrimary, primaryTag, seenMsg, scanBucket/Timer/Tries
  * 의존(직접 호출): 0-core, 1-stream(rootInfo), 2-units, 5-recorder
- * 발행: cmd:*, primary:changed, scan:progress, scan:failed, scan:done
+ * 발행: cmd:*, primary:changed, scan:progress, scan:failed, scan:done, frames:out(#93 → 11-session 중계)
  * 구독: units:scanned, units:list, stat, export:ready,
  *       focus:broadcast, settle:empty
  *
@@ -13,9 +13,11 @@
  *   recorder 가 payload 를 만들어 최상위로 중계했는데, 그 경로는 없어졌다.
  *
  * --- 이 레이어가 하는 일 ----------------------------------------------------
- *   버스는 프레임 안에서만 돈다. 프레임 경계를 넘는 건 postMessage 뿐이고,
- *   그 변환을 여기서만 한다. 밖에서 들어온 명령은 cmd:* 로 풀어 버스에 흘리고,
- *   안에서 나가는 사실(stat, units:list, export:ready)은 최상위로 중계한다.
+ *   버스는 프레임 안에서만 돈다. 프레임 경계를 넘는 건 background 중계뿐이고(#93 — 전에는
+ *   window.postMessage 라 페이지 스크립트가 흉내 · 엿보기를 할 수 있었다), 그 변환을 여기서만 한다.
+ *   보내기 = frames:out 발행(11-session 이 background 로) · 받기 = receive()(11-session 이 부름).
+ *   밖에서 들어온 명령은 cmd:* 로 풀어 버스에 흘리고,
+ *   안에서 나가는 사실(stat, units:list)은 최상위로 중계한다.
  *
  * --- 왜 명령을 해석하지 않는가 ----------------------------------------------
  *   전에는 handleCmd 하나가 청킹·녹화·오버레이·패널을 전부 직접 호출했다.
@@ -45,28 +47,43 @@
   let scanBucket = [];
   let scanTimer = null;
   let scanTries = 0;
+  let scanNo = 0;              // 최상위: 지금 스캔 번호. 같은 번호의 답만 모은다(#93 — 앞 스캔의 늦은 답이 섞이지 않게)
+  let lastScanNo = 0;          // 이 프레임이 받은 마지막 scan 명령 번호 (답에 싣는다)
+
+  // 선출 전에 온 start 보관 (#93, iframe 만). 중계라 순서는 지켜질 것(예상)이지만, primary 보다 start 가 먼저 오면
+  //   이 프레임은 아직 primary 가 아니라 start 를 버리게 된다 → primary 를 한 번도 못 받은 iframe 은 들고 있다가
+  //   primary 를 받을 때 그게 자기면 적용한다. 정지 · 이동(stop) · 새 start(세션 교체)가 오면 버린다 —
+  //   안 버리면 start → stop → primary 순서에서 정지한 기록이 다시 시작된다.
+  let primaryKnown = IS_TOP;
+  let heldStart = null;
 
   // ==========================================================================
-  // 전송
+  // 전송 (#93) — window.postMessage 대신 background 중계. 11-session 이 frames:out 을 background 로 보내고,
+  //   background 가 같은 탭의 프레임에 돌려준 것을 receive() 로 넘긴다(bg-core relay 주석).
+  //   페이지 스크립트는 이 통로를 보지도 만들지도 못한다. 전에는 같은 모양의 postMessage 로 기록 정지 · primary 뽑기 ·
+  //   검색어 · 청킹 크기를 바꿀 수 있었고, 명령에 실린 sessionId · 검색어가 광고 iframe 에도 보였다.
   // ==========================================================================
-  function toChildren(msg) {
-    for (let i = 0; i < window.frames.length; i++) {
-      try { window.frames[i].postMessage(msg, '*'); } catch (e) { /* noop */ }
-    }
+  //   명령: 최상위 → 같은 탭 모든 프레임(중첩 포함 — 전처럼 프레임마다 다시 전달하지 않는다).
+  //   하위 프레임이 없으면 보내지 않는다(대부분의 글: background 를 깨우지 않는다).
+  function toFrames(msg) {
+    if (window.frames.length) bus.emit('frames:out', { to: 'all', msg });
   }
 
+  //   답: iframe → 최상위.
   function toTop(msg) {
-    try { window.top.postMessage(Object.assign({ __rbc: 1, tag: TAG }, msg), '*'); }
-    catch (e) { /* noop */ }
+    bus.emit('frames:out', { to: 'top', msg: Object.assign({ tag: TAG }, msg) });
+  }
+
+  function remember(id) {
+    if (seenMsg.size > 1000) seenMsg.clear();   // 장시간 세션에서 무한 증가 방지 — 넣기 전에 비운다(방금 보낸 id 를 잃지 않게)
+    seenMsg.add(id);
   }
 
   function send(cmd, extra) {
-    const msg = Object.assign(
-      { __rbc: 1, cmd, id: Math.random().toString(36).slice(2) }, extra || {});
+    const msg = Object.assign({ cmd, id: Math.random().toString(36).slice(2) }, extra || {});
+    remember(msg.id);          // 중계가 최상위에도 돌려주므로 먼저 기억한다 — 같은 명령을 두 번 실행하지 않게
     handleCmd(msg);            // 자기 프레임에도 적용
-    seenMsg.add(msg.id);
-    toChildren(msg);
-    if (seenMsg.size > 1000) seenMsg.clear();   // 장시간 세션에서 무한 증가 방지
+    toFrames(msg);
   }
 
   // ==========================================================================
@@ -75,13 +92,19 @@
   function handleCmd(m) {
     switch (m.cmd) {
       case 'scan':
+        lastScanNo = m.no || 0;
         bus.emit('cmd:scan');                   // primary 아닌 프레임도 돈다 (선출 근거)
         break;
-      case 'primary':
+      case 'primary': {
         isPrimary = (m.tag === TAG);
+        primaryKnown = true;
+        const held = heldStart;
+        heldStart = null;
         bus.emit('primary:changed', { isPrimary });
         if (!isPrimary) bus.emit('cmd:overlay', { on: false });
+        else if (held) bus.emit('cmd:start', held);   // 선출 전에 온 start (위 heldStart 주석)
         break;
+      }
 
       // 전 프레임이 알아야 하는 것
       case 'focus':    bus.emit('cmd:focus', m); break;      // [C2]
@@ -93,9 +116,15 @@
         break;
 
       // primary 전용
-      case 'start':   if (isPrimary) bus.emit('cmd:start', m); break;
+      case 'start':
+        if (isPrimary) bus.emit('cmd:start', m);
+        else heldStart = primaryKnown ? null : m;   // 새 start 는 옛 보관분을 갈아 끼운다(세션 교체)
+        break;
       // 사유를 실어 보낸다: user(세션 정지 방송) / navigation(SPA, 구간만 닫음)
-      case 'stop':    if (isPrimary) bus.emit('cmd:stop', m); break;
+      case 'stop':
+        heldStart = null;                       // 보관한 start 도 버린다 (heldStart 주석)
+        if (isPrimary) bus.emit('cmd:stop', m);
+        break;
       case 'overlay': if (isPrimary) bus.emit('cmd:overlay', m); break;
       case 'list':    if (isPrimary) bus.emit('cmd:list'); break;
       case 'label':   if (isPrimary) bus.emit('cmd:label'); break;   // 12-label (팝업 "다 읽었어요")
@@ -103,14 +132,13 @@
     }
   }
 
-  window.addEventListener('message', (e) => {
-    const m = e.data;
-    if (!m || m.__rbc !== 1) return;
+  // background 중계로 받은 것 (11-session 이 부른다). window 의 message 는 더 이상 듣지 않는다.
+  function receive(m) {
+    if (!m || typeof m !== 'object') return;
     if (m.cmd) {
-      if (m.id && seenMsg.has(m.id)) return;
-      if (m.id) seenMsg.add(m.id);
+      if (!m.id || seenMsg.has(m.id)) return;   // 최상위가 보낸 자기 명령 · 같은 명령 두 번
+      remember(m.id);
       handleCmd(m);
-      toChildren(m);                     // 중첩 프레임까지 전파
       return;
     }
     // 응답은 최상위만 처리한다.
@@ -119,7 +147,7 @@
     else if (m.res === 'stat') bus.emit('stat', m);
     else if (m.res === 'reelect') reelect();
     else if (m.res === 'list') bus.emit('units:list', m.list);
-  });
+  }
 
   // ==========================================================================
   // 스캔 + primary 선출
@@ -134,7 +162,7 @@
 
     scanBucket = [];
     clearTimeout(scanTimer);
-    send('scan');
+    send('scan', { no: ++scanNo });
 
     scanTimer = setTimeout(() => {
       if (!scanBucket.length) {
@@ -204,6 +232,7 @@
   }
 
   function collectScan(m) {
+    if (m.no !== scanNo) return;                     // 앞 스캔의 늦은 답 (#93)
     if (m.units > 0) scanBucket.push(m);
   }
 
@@ -234,7 +263,7 @@
   // 2-units 가 스캔을 마치면 선출의 입력이 된다.
   bus.on('units:scanned', (d) => {
     // root: 이 프레임이 본문으로 고른 요소와 이유 (1-stream). 패널이 primary 것을 보여준다.
-    const info = { tag: TAG, units: d.count, href: location.href, chars: d.chars,
+    const info = { tag: TAG, no: lastScanNo, units: d.count, href: location.href, chars: d.chars,
       root: RBC.stream.rootInfo() };
     if (IS_TOP) collectScan(info); else toTop(Object.assign({ res: 'scan' }, info));
   });
@@ -255,6 +284,7 @@
   RBC.frames = {
     send,
     doScan,
+    receive,                             // 11-session 이 background 중계로 받은 것을 넘긴다 (#93)
     isPrimary: () => isPrimary,
     primaryTag: () => primaryTag,
   };
