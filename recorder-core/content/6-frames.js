@@ -269,7 +269,27 @@
   });
 
   bus.on('units:list', (list) => { if (!IS_TOP) toTop({ res: 'list', list }); });
-  bus.on('stat', (s) => { if (!IS_TOP) toTop(s); });
+  // iframe 의 stat 중계 줄이기 (#93): 중계는 background 를 거치므로(iframe → background → 최상위) 매번 보내지 않는다.
+  //   팝업 · 11-session 이 보는 상태(기록 중 · 본문 준비 중 · 유닛 수 · primary 여부)가 바뀌면 바로 보내고,
+  //   나머지(패널 숫자)만 바뀐 건 최신 값 하나를 들고 있다가 STAT_RELAY_MS 에 한 번 보낸다.
+  //   상태가 바뀌어 바로 보낼 때 들고 있던 옛 값은 버린다 — 옛 숫자가 나중에 도착해 새 상태를 덮지 않게.
+  //   정기 stat 은 4틱(약 600ms)마다라 패널 숫자는 iframe 본문 글에서 최대 1초 늦게 바뀐다. 최상위 본문 글은 중계가 없어 그대로.
+  const STAT_RELAY_MS = 1000;
+  let statKey = null, statAt = 0, statHeld = null, statTimer = null;
+  const keyOf = (s) => [!!s.recording, !!s.settling, s.units, !!s.isPrimary].join('|');
+  function statSend(s) {
+    clearTimeout(statTimer);
+    statTimer = null; statHeld = null;
+    statKey = keyOf(s); statAt = Date.now();
+    toTop(s);
+  }
+  bus.on('stat', (s) => {
+    if (IS_TOP || !s) return;
+    const wait = statAt + STAT_RELAY_MS - Date.now();
+    if (keyOf(s) !== statKey || wait <= 0) { statSend(s); return; }
+    statHeld = s;
+    if (!statTimer) statTimer = setTimeout(() => { if (statHeld) statSend(statHeld); }, wait);
+  });
 
   bus.on('export:ready', (payload) => { if (IS_TOP) download(payload); });
 

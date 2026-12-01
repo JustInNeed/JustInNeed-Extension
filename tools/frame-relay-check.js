@@ -193,6 +193,25 @@ async function checkFrames() {
   ok(count(f, 'cmd:stop') === 1, '같은 id 명령은 한 번만');
   f.RBC.frames.receive({ cmd: 'stop', reason: 'user' });
   ok(count(f, 'cmd:stop') === 1, 'id 없는 명령은 버림');
+
+  // iframe stat 중계 줄이기
+  t = makeTab([{ top: true, tag: 'top00', children: 1, units: 0 }, { top: false, tag: 'ifr00', children: 0, units: 10 }]);
+  f = t.frames[1];
+  const got = [];
+  t.frames[0].bus.on('stat', (s) => got.push(s));
+  const st = (n, extra) => f.bus.emit('stat', Object.assign({ res: 'stat', tag: 'ifr00', recording: true, settling: null,
+    units: 10, isPrimary: true, samples: n }, extra || {}));
+  st(1); st(2); st(3); st(4);
+  await wait(30);
+  ok(got.length === 1 && got[0].samples === 1, '상태가 같으면 첫 값만 바로 보냄');
+  await wait(1100);
+  ok(got.length === 2 && got[1].samples === 4, '1초 뒤 최신 값 하나만 보냄');
+  st(5);
+  st(6, { recording: false });
+  await wait(30);
+  ok(got.length === 3 && got[2].samples === 6 && got[2].recording === false, '상태가 바뀌면 바로 보냄');
+  await wait(1100);
+  ok(got.length === 3, '들고 있던 옛 값(5)은 상태 바뀔 때 버려 나중에 덮지 않음');
 }
 
 (async () => {
