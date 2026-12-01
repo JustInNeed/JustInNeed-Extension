@@ -502,6 +502,47 @@ function idleAlarmOn() {
 }
 
 // ============================================================================
+// pageDelta — page 기록에 바뀐 문단만 쓰기 (#91)
+//   탭은 글이 바뀔 때마다 문단 목록 전체(살아 있는 것 + retired)를 보낸다. 그걸 그대로 쓰면 ChatGPT 처럼 답이
+//   흘러나오는 글은 로그 · 서버 청크가 제곱으로 불어났다(BE 세션 548: 약 25만 자 목록을 143번).
+//   그래서 같은 글(pageId)에서 직전에 로그에 쓴 값과 문단 하나를 통째로(JSON) 비교해 한 칸이라도 다른 것만 쓴다.
+//   order 만 바뀐 문단 · retired 로 바뀐 문단도 다르므로 쓴다.
+//   합친 결과가 전체를 쓸 때와 같은 이유: assemble()(그리고 BE ChunkAssembler)은 pid 마다 마지막 값을 쓰고
+//     자리는 처음 들어온 자리다. 안 쓴 문단은 직전에 쓴 값 = 그 값 그대로이고, 새 pid 가 처음 들어오는 기록도 같다.
+//   기록을 아예 안 쓰는 경우 = 이 구간(segId)의 첫 page 기록을 이미 썼고 바뀐 문단이 없을 때.
+//     구간의 첫 기록(segments 의 t · tabId · url)과 글의 첫 기록(meta)은 언제나 쓴다.
+//   기억은 put 이 끝난 뒤(commit)에만 고친다 — 저장 실패면 다음 기록이 다시 쓴다.
+//   서비스 워커가 꺼졌다 켜져 기억을 잃으면 그 글은 전체를 한 번 더 쓴다(크기만 늘고 결과는 같음).
+//   한계: retired 의 order = 살아 있는 수 + k 라서 살아 있는 문단이 늘면 retired 전부가 다시 쓰인다(형식 동결).
+// ============================================================================
+let PAGE_MEM = { sessionId: null, pages: new Map(), segs: new Set() };   // pageId → Map(pid → JSON)
+function pageDelta(pageId, segId, all) {
+  if (PAGE_MEM.sessionId !== S.sessionId) PAGE_MEM = { sessionId: S.sessionId, pages: new Map(), segs: new Set() };
+  const mem = PAGE_MEM;
+  const sent = mem.pages.get(pageId);
+  const first = !mem.segs.has(segId);
+  const changed = [], keys = [];
+  const last = new Map();                          // 한 목록 안에 같은 pid 가 두 번이면 assemble 처럼 뒤의 값 (자리는 앞)
+  for (const p of all) last.set(p.pid, p);
+  for (const p of last.values()) {
+    const j = JSON.stringify(p);
+    if (sent && sent.get(p.pid) === j) continue;
+    changed.push(p); keys.push(j);
+  }
+  return {
+    first, changed,
+    write: first || changed.length > 0,
+    commit() {
+      if (mem !== PAGE_MEM) return;                // 그사이 새 세션
+      let s = mem.pages.get(pageId);
+      if (!s) mem.pages.set(pageId, (s = new Map()));
+      changed.forEach((p, i) => s.set(p.pid, keys[i]));
+      mem.segs.add(segId);
+    },
+  };
+}
+
+// ============================================================================
 // assemble — 로그 → bundle. 순수 함수 (storage 를 안 만진다).
 //   BE 가 같은 함수를 Java 로 옮겨 쓴다(JustInNeed-BE ChunkAssembler.java, #34). 여기를 바꾸면 그쪽과
 //   정답 파일(BE src/test/resources/chunk-assembly/, tools/chunks-to-bundle.js 로 다시 만듦)도 같이 바꾼다.
@@ -770,12 +811,20 @@ const handlers = {
     const known = new Set(S.pagePids[m.pageId] || []);
     for (const p of m.paragraphs || []) known.add(p.pid);
     S.pagePids[m.pageId] = [...known];
-    await put({
-      k: 'page', t: tNow(), pageId: m.pageId, segId: m.segId, tabId,
-      meta: m.meta, paragraphs: m.paragraphs || [],
-    });
+    // 로그에는 바뀐 문단만 쓴다 (#91, 맨 아래 pageDelta 주석). 탭은 여전히 전체 목록을 보낸다.
+    const all = m.paragraphs || [];
+    const d = pageDelta(m.pageId, m.segId, all);
+    if (d.write) {
+      await put({
+        k: 'page', t: tNow(), pageId: m.pageId, segId: m.segId, tabId,
+        meta: m.meta, paragraphs: d.changed,
+      });
+      d.commit();                                // 로그에 들어간 뒤에만 "썼다"로 기억한다
+    } else {
+      await saveState();                         // 위 tabPage · pagePids
+    }
     await visit(tabId, 'enter');
-    return { ok: true };
+    return { ok: true, pageWrote: d.write ? d.changed.length : 0, pageTotal: all.length, pageNew: !!d.first };
   },
 
   // timeline 조각. 세션이 멈춘 뒤에 도착해도 받는다 — 정지 직전 조각이 늦게 온다.
