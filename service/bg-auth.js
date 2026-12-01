@@ -38,7 +38,10 @@
  *   로그인 안 했으면 기록 시작 거절(why 'no-login', §6 10-31 팀).
  *   start 기록의 tester = { memberId: <회원 id, 숫자> } — BE 가 쓰는 이름 그대로(11-02 서현). 데이터 수집 버전의 tester 와 칸이 다르다.
  *   AI 는 지금 session.tester.testId 를 읽으므로 AI 담당이 memberId 를 읽게 바꿔야 한다(서현이 알림).
- *   기록 중에 로그아웃 · 다른 회원으로 연결돼도 기록은 멈추지 않는다. 그 세션의 tester 는 시작 때 값 그대로.
+ *   기록 중에 로그아웃 · 다른 회원으로 연결 · 로그인이 끝남(재발급 401)이면 기록을 정지한다 — stop reason 'logout'
+ *     (#95, 12-01 서현. 그 전엔 기록이 이어졌다). 저장한 로그인 회원이 바뀌는 곳은 saveAuth 하나라 거기서 본다.
+ *     정지 뒤 마지막 청크는 시작 때 회원 것으로 남아 그 회원이 다시 로그인하면 보낸다(bg-sink 회원 규칙 그대로).
+ *     팝업에 회색 줄 "로그아웃돼서 기록을 멈췄어요". 정지가 실패하면 빨간 줄에 원문.
  *
  * --- 첫 기록 전 수집 안내 (#95) --------------------------------------------------
  *   안내를 확인하기 전에는 기록 시작 거절(why 'no-notice'). 그다음 수집 제외 목록 확인(bg-service exclGate, why 'no-excl'). 막는 곳은 gate 하나 — 팝업 · 웹(JIN_START) · 디버그 패널이 모두 같은 기준.
@@ -79,10 +82,11 @@ let loginGen = 0;      // 로그아웃할 때마다 +1. 연결이 서버를 기�
 let authErr = null;    // 마지막 실패 원문 (팝업 빨간 줄). 성공하면 지운다
 let authNote = null;   // 실패는 아니지만 알릴 것 (팝업 회색 줄) — 예: 팝업을 저절로 못 엶
 let noteSeen = false;  // 그 알림을 팝업이 한 번 보여 줬는가 (#66) — 다음에 팝업을 열 때 지운다
+let savedMember = null; // 마지막으로 저장한 로그인 회원 id — 바뀌면 기록 정지 (#95)
 let noticeAt = null;   // 지금 판(NOTICE_V)의 안내를 확인한 때(ISO) | null (#95)
 
 const authReady = Promise.all([
-  chrome.storage.local.get(K_AUTH).then((r) => { A = r[K_AUTH] || null; }),
+  chrome.storage.local.get(K_AUTH).then((r) => { A = r[K_AUTH] || null; savedMember = A ? A.memberId : null; }),
   chrome.storage.session.get(K_MSG).then((r) => { const m = r[K_MSG] || {}; authErr = m.err || null; authNote = m.note || null; noteSeen = !!m.seen; }),
   chrome.storage.local.get(K_NOTICE).then((r) => { const n = r[K_NOTICE]; noticeAt = n && n.v === NOTICE_V ? n.at : null; }),
 ]);
@@ -141,6 +145,17 @@ async function api(path, { method = 'GET', body, token } = {}) {
 async function saveAuth() {
   if (A) await chrome.storage.local.set({ [K_AUTH]: A });
   else await chrome.storage.local.remove(K_AUTH);
+  const was = savedMember;
+  savedMember = A ? A.memberId : null;
+  if (was != null && was !== savedMember) stopForLogout();
+}
+
+// 로그아웃 · 다른 회원 · 로그인 끝남 → 기록 정지 (#95). 엔진 줄(serial)에 걸어만 두고 기다리지 않는다
+//   — 로그인 일(authSerial)이 엔진 줄을 기다리면 안 된다(머리 주석 "네트워크를 기다리는 일은 serial 밖").
+function stopForLogout() {
+  ready.then(() => (S.recording ? handle({ rbc: 'stop', reason: 'logout' }, {}) : null))
+    .then((r) => { if (r && r.rbc === 'stop') setNote('로그아웃돼서 기록을 멈췄어요'); })
+    .catch((e) => setErr(`로그아웃 뒤 기록 정지 실패: ${(e && e.message) || e}`));
 }
 
 // 재발급 — 동시에 하나만. 기다리는 쪽은 같은 약속을 받는다.

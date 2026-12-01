@@ -21,7 +21,7 @@
  *   그 아래 "보냄 #n · N초 전" (지운 청크가 있으면 그 수), 자르기 · 보내기 실패 원문은 빨간 줄.
  *   로그아웃 화면에도 못 보낸 청크 수를 띄운다(로그인하면 보냄).
  *   마지막 청크를 만든 뒤에 늦게 와서 청크에 못 넣은 기록이 있으면 그 수도 띄운다(정지 뒤 조용해질 때까지 최대 약 35초 기다림).
- *   [보내지 않은 청크 지우기](#40): 보낼 청크가 있을 때만 보인다. 두 번 눌러야 지운다. 기록 중 · 마지막 청크 만드는 중엔
+ *   [이 브라우저의 기록 지우기](#95, 전 #40 [보내지 않은 청크 지우기]): 보낼 청크나 원본 기록이 있을 때만 보인다. 원본 로그까지 지운다(clearLocal). 두 번 눌러야 지운다. 기록 중 · 마지막 청크 만드는 중엔
  *   막혀 있고 이유가 버튼 글자로 보인다. background 도 같은 조건으로 다시 거절한다(화면만 믿지 않는다).
  * [웹에서 내 기록 보기](#40): 로그인 화면엔 없다. status 의 web 주소(웹의 내 세션 목록)를 이 창이 직접 새 탭으로 연다(분석 상태 확인용).
  *   background 명령으로 보내면 기록 시작 직후 줄(serial)에 밀려 늦게 열려서 직접 연다(11-06 서현).
@@ -101,8 +101,10 @@
     }
     $('who').textContent = st.login ? `회원 ${st.login.memberId} 로그인됨` : '로그아웃됨 — 이 기록은 시작 때 회원으로 남아요';
     $('btn-logout').hidden = !st.login;
-    $('main-note').textContent = st.loginNote || '';
-    $('main-note').hidden = !st.loginNote;
+    for (const id of ['main-note', 'login-note']) {          // 로그아웃돼 기록을 멈춘 알림(#95)은 로그인 화면에도
+      $(id).textContent = st.loginNote || '';
+      $(id).hidden = !st.loginNote;
+    }
     const k = st.sink;
     $('login-sink').textContent = k && k.queued ? `보내지 못한 청크 ${k.queued}개가 있어요 — 로그인하면 보내요 (3일 지나면 지워져요)` : '';
     $('login-sink').hidden = !(k && k.queued);
@@ -160,17 +162,18 @@
     renderClear(k);
   }
 
-  // [보내지 않은 청크 지우기] (#40): 보낼 청크가 있을 때만. 기록 중 · 마지막 청크 만드는 중엔 막고 이유를 버튼에.
+  // [이 브라우저의 기록 지우기] (#95, 전 #40 보내지 않은 청크 지우기): 보낼 청크나 브라우저 원본 기록이 있을 때만.
+  //   기록 중 · 마지막 청크 만드는 중엔 막고 이유를 버튼에.
   function renderClear(k) {
     const btn = $('btn-clear');
-    if (!k.queued) { disarmClear(); btn.hidden = true; return; }
+    if (!k.queued && (st.recording || !(st.records > 0))) { disarmClear(); btn.hidden = true; return; }   // 기록 중 원본만 있으면 숨김
     btn.hidden = false;
     const why = st.recording ? '기록 중에는 지울 수 없어요' : k.cutting ? '마지막 청크를 만드는 중이에요 — 잠시 뒤 지울 수 있어요' : null;
     if (why) disarmClear();
     btn.disabled = !!why;
     if (clearTimer) return;
     btn.className = 'small';
-    btn.textContent = why || `보내지 않은 청크 ${k.queued}개 지우기`;
+    btn.textContent = why || '이 브라우저의 기록 지우기';
   }
 
   async function refresh() {
@@ -254,13 +257,14 @@
     if (!clearTimer) {
       const btn = $('btn-clear');
       btn.className = 'small armed';
-      btn.textContent = `한 번 더 누르면 ${st.sink.queued}개를 지워요 — 서버로 가지 않아요`;
+      const q = st.sink.queued;
+      btn.textContent = q ? `한 번 더 누르면 지워요 — 아직 안 보낸 청크 ${q}개는 서버로 가지 않아요` : '한 번 더 누르면 이 브라우저에 남은 기록을 지워요';
       clearTimer = setTimeout(() => { clearTimer = null; if (st) render(); }, 4000);
       return;
     }
     disarmClear();
     try {
-      await bg({ rbc: 'clearOut' });
+      await bg({ rbc: 'clearLocal' });
     } catch (e) {
       show(e.message);
     }
