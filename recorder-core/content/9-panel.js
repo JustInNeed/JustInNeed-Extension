@@ -621,7 +621,17 @@
     return `<br><span style="color:${warn ? '#c00' : '#999'}">루트 ${esc(r.sel)} · ` +
       `${ROOT_HOW[r.how] || esc(r.how)} · 링크 ${Number(r.link || 0).toLocaleString()}자` +
       (r.toggles != null ? ` · 토글 ${r.toggles}개 인식(둘레에만 벽)` : '') +
-      (r.shadow ? ` · <span style="color:#0369a1">shadow 안 읽은 칸 ${Number(r.shadow.n)}개(${esc(r.shadow.name)})</span>` : '') + '</span>';
+      (r.shadow ? ` · <span style="color:#0369a1">shadow 안 읽은 칸 ${Number(r.shadow.n)}개(${esc(r.shadow.name)})</span>` : '') + '</span>' +
+      editLine();
+  }
+
+  // 스트림 글이 든 편집 칸 (#95) — 입력창이면 친 글이 기록된다. 오버레이 주황 점선과 같은 칸
+  function editLine() {
+    const e = RBC.stream.editables();
+    if (!e.length) return '';
+    const chars = e.reduce((n, x) => n + x.chars, 0);
+    return `<br><span style="color:#c2410c;font-weight:600">편집 칸(contenteditable) ${e.length}개 · 글 ${chars.toLocaleString()}자 기록됨` +
+      ' — 입력창이면 친 글이 새는 것, 문서 편집기(노션 등)면 정상</span>';
   }
 
   // ==========================================================================
