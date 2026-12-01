@@ -4,7 +4,7 @@
  * 소유: session(background 세션 상태의 읽기 전용 사본, 최상위만), lastKey
  * 의존(직접 호출): 0-core, 2-units(무한 스크롤 의심의 앞 글 표본, #78), 6-frames
  * 발행: session:changed, session:link, export:ready, ui:panel, overlay:pref, idle:clock, skip:page(#49), popup:perf(#66), nav:hint(#78),
- *       eval:fail(#83 여러 글 버전)
+ *       eval:fail(#83 여러 글 버전), page:stored(#91 패널용 — page 기록에 실제로 쓴 문단 수)
  * 구독: seg:page, seg:flush, label:mode, scan:done, label:done, eval:go, activity,
  *       ui:rec, ui:export, ui:query, ui:idletest, ui:overlay, stat
  *
@@ -134,7 +134,12 @@
   //   chrome.runtime 은 직접 쓸 수 있으므로 최상위를 거치지 않는다.
   //   tabId 는 싣지 않는다 — background 가 sender.tab.id 로 붙인다.
   // ==========================================================================
-  bus.on('seg:page', (d) => toBg(Object.assign({ rbc: 'page' }, d)));
+  // background 는 바뀐 문단만 로그에 쓰고 몇 개 썼는지 돌려준다(#91, bg-core pageDelta). 패널에 보이도록 알린다.
+  bus.on('seg:page', (d) => toBg(Object.assign({ rbc: 'page' }, d)).then((r) => {
+    if (r && r.ok && r.pageTotal != null) {
+      bus.emit('page:stored', { segId: d.segId, wrote: r.pageWrote, total: r.pageTotal, first: !!r.pageNew });
+    }
+  }));
   bus.on('seg:flush', (d) => toBg(Object.assign({ rbc: 'flush' }, d)));
 
   // 입력 = 움직임 → background 의 무동작 시계 (#26). 간격은 4-input 이 둔다(CFG.ACTIVITY_PING_MS).

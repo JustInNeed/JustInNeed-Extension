@@ -8,7 +8,7 @@
  * 구독: cmd:start, cmd:stop, cmd:query, unfold:lost(#37), primary:changed,
  *       overlay:changed, units:changed, units:rescanned,
  *       sel:highlight, sel:copy, visibility, focus, pagehide,
- *       label:mode, label:ask, label:done
+ *       label:mode, label:ask, label:done, page:stored(#91 패널 표시용)
  *
  * --- 이 레이어가 하는 일 ----------------------------------------------------
  *   150ms 마스터 클럭을 돌리고, 그 순간의 관측을 timeline 에 원본 그대로 남긴다.
@@ -123,6 +123,7 @@
   let tickCount = 0;
   let segTicks = 0;                   // 이 구간에서 기록한 틱 수 (패널 표시용)
   let segEvents = 0;                  // 이 구간에서 기록한 이벤트 수 (패널 표시용)
+  let segPage = null;                 // 이 구간 page 기록 (#91 패널 표시용): { n, wrote, total, last: [쓴, 받은], skipped }
 
   let prevScrollY = window.scrollY;
   let prevTickTime = null;
@@ -481,6 +482,7 @@
     timeline = [];
     segTicks = 0;
     segEvents = 0;
+    segPage = null;
     sessionId = (m && m.sessionId) || uuid();          // 단독 실행(background 없음) 대비
     sessionEpoch = (m && m.epoch) || Date.now();
     if (m && m.query) searchQuery = m.query;           // [C8]
@@ -577,8 +579,18 @@
       // 제목 (#43): 기록 중 = 이 구간 meta 에 들어간 값, 아니면 지금 구간을 열면 들어갈 값
       title: recording && segMeta ? { text: segMeta.title, from: 'seg' } : pageTitle(),
       unfold: RBC.stream.unfoldState(),                // 노션 펼침 (#37) — 노션이 아니면 null
+      page: recording ? segPage : null,                // page 기록에 실제로 쓴 문단 수 (#91) — 패널용
     });
   }
+
+  // background 가 page 기록에 바뀐 문단만 썼다 (#91). 11-session 이 응답을 알린다. 다른 구간 것(늦게 온 응답)은 버린다.
+  bus.on('page:stored', (d) => {
+    if (!recording || !d || d.segId !== segId) return;
+    const p = segPage || (segPage = { n: 0, wrote: 0, total: 0, skipped: 0, last: null });
+    p.n++; p.wrote += d.wrote; p.total += d.total; p.last = [d.wrote, d.total];
+    if (!d.wrote && !d.first) p.skipped++;
+    emitStat();
+  });
 
   // ==========================================================================
   // 구독 — 명령
