@@ -75,6 +75,7 @@
  *   1) 유휴 30초면 종료된다. 메모리 상태는 캐시, 원본은 storage.
  *   2) 리스너는 최상위에서 동기적으로 등록해야 깨어날 때 이벤트를 받는다.
  *   3) 동시에 온 메시지가 읽기-수정-쓰기를 꼬지 않도록 전부 serial() 로 줄 세운다.
+ *      예외 하나: 프레임 중계(relay, #93)는 저장소를 안 건드리므로 줄 밖에서 바로 옮긴다(relay 주석).
  * ========================================================================== */
 'use strict';
 
@@ -913,7 +914,47 @@ const handlers = {
   },
 };
 
+// ============================================================================
+// 프레임 중계 (#93) — 한 탭 안의 프레임끼리 주고받는 명령 · 답을 여기서 옮겨 준다.
+//   전에는 6-frames 가 window.postMessage(msg, '*') 로 주고받아 페이지 스크립트가 같은 모양을 흉내 낼 수 있었고
+//   (기록 정지 · primary 뽑기 · 검색어 · 청킹 크기), 명령에 실린 sessionId · 검색어를 광고 iframe 도 읽을 수 있었다.
+//   chrome.runtime 메시지는 페이지가 보지도 만들지도 못한다.
+//     명령(to 'all')  = 최상위 프레임(frameId 0)만 보낼 수 있다 → 같은 탭의 모든 프레임에. 최상위도 다시 받지만
+//                       이미 적용한 id 라 버린다(6-frames seenMsg).
+//     답(to 'top')    = iframe 이 보낸다 → 같은 탭의 최상위에만.
+//   탭은 메시지 값이 아니라 sender.tab 에서 읽는다. 허용한 종류만 옮긴다.
+//   serial 밖에서 바로 보낸다 — 줄에 세우면 page · flush 저장 뒤로 밀려 primary 뽑기(400ms 창)를 넘길 수 있고,
+//   serial 안에서 탭의 답을 기다리는 명령(label 등)과 서로 막힐 수 있다. 저장소를 건드리지 않으므로 줄이 필요 없다.
+//   명령(to 'all')의 배달 실패는 버린다 — content script 없는 프레임만 있는 탭 등 정상인 경우다.
+//   답(to 'top')의 배달 실패는 이상(최상위 content script 고아 등)이라 크롬 오류 원문을 답에 싣는다 → iframe 의 11-session 이
+//   패널 연결 표시(relay/bg: …)에 남긴다. 그래서 답은 배달을 기다린다(serial 밖이라 다른 메시지를 막지 않는다).
+const RELAY_CMD = new Set(['scan', 'primary', 'focus', 'query', 'chunk', 'start', 'stop', 'overlay', 'list', 'label', 'evallist']);
+const RELAY_RES = new Set(['scan', 'stat', 'reelect', 'list']);
+async function relay(m, sender) {
+  const tabId = sender && sender.tab ? sender.tab.id : null;
+  const msg = m && m.msg;
+  if (tabId == null) return { ok: false, why: 'relay-no-tab' };
+  if (!msg || typeof msg !== 'object') return { ok: false, why: 'relay-no-msg' };
+  if (m.to === 'all') {
+    if (sender.frameId !== 0) return { ok: false, why: 'relay-not-top' };
+    if (!RELAY_CMD.has(msg.cmd)) return { ok: false, why: 'relay-cmd' };
+    chrome.tabs.sendMessage(tabId, { rbc: 'frames', msg }).catch(() => {});
+    return { ok: true };
+  }
+  if (m.to === 'top') {
+    if (!RELAY_RES.has(msg.res)) return { ok: false, why: 'relay-res' };
+    try {
+      await chrome.tabs.sendMessage(tabId, { rbc: 'frames', msg }, { frameId: 0 });
+    } catch (e) {
+      return { ok: false, why: 'relay-top: ' + ((e && e.message) || String(e)) };
+    }
+    return { ok: true };
+  }
+  return { ok: false, why: 'relay-to' };
+}
+
 async function handle(m, sender) {
+  if (m && m.rbc === 'relay') return relay(m, sender || {});   // serial 밖 (위 주석)
   const fn = handlers[m && m.rbc];
   if (!fn) return { ok: false, why: 'unknown-command' };
   return serial(() => fn(m, sender || {}));

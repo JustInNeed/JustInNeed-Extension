@@ -6,13 +6,14 @@
  * 발행: session:changed, session:link, export:ready, ui:panel, overlay:pref, idle:clock, skip:page(#49), popup:perf(#66), nav:hint(#78),
  *       eval:fail(#83 여러 글 버전), page:stored(#91 패널용 — page 기록에 실제로 쓴 문단 수)
  * 구독: seg:page, seg:flush, label:mode, scan:done, label:done, eval:go, activity,
- *       ui:rec, ui:export, ui:query, ui:idletest, ui:overlay, stat
+ *       ui:rec, ui:export, ui:query, ui:idletest, ui:overlay, stat, frames:out(#93 프레임 중계)
  *
  * --- 이 레이어가 하는 일 ----------------------------------------------------
  *   content script 와 background 사이의 유일한 통로다. chrome.runtime 은
  *   이 파일에서만 쓴다. 5-recorder 는 seg:* 사실만 발행하고, 여기서 background
  *   로 실어 나른다. background 의 명령(start/stop)은 여기서 받아 6-frames 로
- *   primary 에게 보낸다.
+ *   primary 에게 보낸다. 6-frames 의 프레임 간 명령 · 답도 여기서 background 중계로
+ *   보내고 받는다(frames:out → relay → RBC.frames.receive, #93).
  *
  * --- 세션 권한은 background 에만 있다 ----------------------------------------
  *   여기는 세션을 만들지 않는다. 버튼(ui:rec)도 background 에 요청만 하고,
@@ -168,6 +169,19 @@
   bus.on('eval:go', (d) => toBg({ rbc: 'evalgo', pageId: d && d.pageId }).then((r) => {
     if (r && r.ok === false) bus.emit('eval:fail', { why: r.why });
   }));
+
+  // 프레임 중계 (#93): 6-frames 의 프레임 간 명령 · 답을 background 를 거쳐 옮긴다(bg-core relay).
+  //   전에는 window.postMessage 라 페이지 스크립트가 흉내 내거나 엿볼 수 있었다. 받은 건 6-frames 로 넘긴다(11 → 6 직접 호출).
+  //   to = 'all'(최상위 → 같은 탭 모든 프레임) | 'top'(iframe → 최상위).
+  //   패널 연결 표시에 남는 것: background 에 못 닿음 · 거절(relay-not-top 등) · 답(to 'top')을 최상위에 못 건넴(relay-top: 크롬 원문).
+  //   명령(to 'all')을 어느 프레임이 못 받았는지는 안 보인다(받는 프레임이 없는 게 정상인 경우와 못 가른다).
+  bus.on('frames:out', (d) => toBg({ rbc: 'relay', to: d.to, msg: d.msg }));
+  chrome.runtime.onMessage.addListener((m, _sender, reply) => {
+    if (!m || m.rbc !== 'frames' || !m.msg) return false;
+    RBC.frames.receive(m.msg);
+    reply({ ok: true });          // 받았다는 답 — background 가 최상위 배달 실패를 가를 수 있게
+    return false;
+  });
 
   if (!IS_TOP) return;          // 이하 전부 최상위 전용
 

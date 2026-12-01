@@ -6,7 +6,7 @@
  * 발행: cmd:* (스캔·오버레이·목록·청크·검색어), ui:rec, ui:export, ui:query, ui:idletest, ui:overlay
  * 구독: stat, units:list, session:changed, session:link,
  *       scan:progress, scan:failed, scan:done, ui:panel, overlay:pref, units:rescanned, idle:clock, skip:page(#49), popup:perf(#66),
- *       nav:hint(#78 무한 스크롤 의심 줄 — 판정은 11-session 헤더)
+ *       nav:hint(#78 무한 스크롤 의심 줄 — 판정은 11-session 헤더), scan:late(#93 마감 뒤 도착한 답 — 뽑기 줄에 빨간 줄)
  *
  * --- 보이기 / 숨기기 (기본 숨김) ----------------------------------------------
  *   참가자 화면에 패널이 뜨면 읽기 행동을 오염시키고, 청크 슬라이더를 만질 수 있다.
@@ -88,6 +88,9 @@
   let visible = false;                   // ui:panel 로만 바뀐다. 기본 숨김
   let rescanHtml = '';                   // 마지막 재스캔 한 줄 (기록 중 splice 를 눈으로 보려고, 0-B)
   let electHtml = '';                    // 마지막 primary 뽑기 후보 · 새 규칙 결과 (#47)
+  let lastElect = null;                  // 마지막 scan:done (#93 — 늦은 답 줄을 붙여 다시 그리려고)
+  let lates = [];                        // 이번 스캔 주기에 마감 뒤 온 답 (#93)
+  const frameName = (c) => c.top ? '본 페이지' : `frame ${esc(c.tag)} ${esc(c.host)}`;
   let linkMsg = '';                      // background 연결 문제. 비어 있으면 정상
   let overlayErr = '';                   // 오버레이 설정 저장 · 읽기 실패 원문(#36). 다음 성공 때 지운다
   let noiseMinPct = 5;                   // 본문 문턱 슬라이더 표시값(%) — 실제 값은 primary 의 1-stream, stat 으로 맞춘다
@@ -558,6 +561,8 @@
 
   bus.on('scan:failed', () => {
     setStat('본문을 못 찾음. 페이지가 다 뜬 뒤 <b>스캔</b>을 다시 눌러주세요.');
+    drawElect();                                   // 앞 뽑기 줄(지금 primary 의 이유)은 남기고 늦은 답만 더 붙는다
+
   });
 
   bus.on('scan:done', (d) => {
@@ -568,25 +573,43 @@
       rootLine(d.root)
     );
     if (uiOverlay) RBC.frames.send('overlay', { on: true });   // 새 primary 에도 켠다 (#36)
-    electHtml = electLine(d);
-    render();
+    lastElect = d;
+    lates = (d.late || []).slice();                // 이번 주기에 앞 시도에서 늦게 온 답 (6-frames lateLog)
+    drawElect();
   });
+
+  // 마감 뒤에 온 답 (#93): 뽑기에는 안 들어갔다. 늦어서 본문 iframe 이 빠졌는지 보이게 빨간 줄로 붙인다.
+  //   한 스캔 주기(재시도 포함) 동안 남는다 — 6-frames 가 scan:done 에 그 주기의 늦은 답을 다시 실어 준다. 새 주기에서 지워진다.
+  bus.on('scan:late', (d) => { lates.push(d); drawElect(); });
+  function drawElect() {
+    //   빨강 = 마감을 넘겨 온 답(진짜 늦음) · 회색 = 마감 전에 왔지만 그새 새 스캔이 시작돼 안 쓴 답(늦은 게 아님)
+    const rows = lates.slice(-5).map((d) => d.replaced
+      ? `<span style="color:#999">버려짐(스캔 #${Number(d.no)}): ${frameName(d)} · ${Number(d.ms)}ms — ` +
+        `유닛 ${Number(d.units)} · 새 스캔이 시작돼 안 씀(늦은 것 아님)</span>`
+      : `<span style="color:#dc2626">⏰ 늦게 옴(스캔 #${Number(d.no)}): ${frameName(d)} · <b>${Number(d.ms)}ms</b> (마감 ${Number(d.limit)}ms) — ` +
+        `유닛 ${Number(d.units)} · 루트 ${esc(d.how || '없음')} · 그 뽑기에 안 들어감</span>`);
+    electHtml = (lastElect ? electLine(lastElect) : (rows.length ? '<b>primary 뽑기</b> 아직 없음' : '')) +
+      (rows.length ? '<br>' + rows.join('<br>') : '');
+    render();
+  }
 
   // primary 뽑기 줄 (#47): 후보(유닛 많은 순) · 뽑힌 것 ✓ · 옛 규칙(유닛 최다)이었으면 같은지.
   //   "다름" = 새 규칙의 예외가 끼어든 페이지(광고 · 위젯 대신 본 페이지를 고름).
   function electLine(d) {
     if (!d.cands) return '';
-    const name = (c) => c.top ? '본 페이지' : `frame ${esc(c.tag)} ${esc(c.host)}`;
+    const name = frameName;
     const MAX = 5;
     const rows = d.cands.slice(0, MAX).map(c =>
-      // 숫자는 다른 출처 iframe 이 보낸 값이라 Number 로만 넣는다
-      `${c.tag === d.tag ? '✓' : '·'} ${name(c)} — 유닛 ${Number(c.units)} · ${Number(c.chars).toLocaleString()}자 · 루트 ${esc(c.how || '없음')}`);
+      // 숫자는 다른 출처 iframe 이 보낸 값이라 Number 로만 넣는다. ms = 스캔 시작부터 답 도착까지 (#93, 마감 d.limit)
+      `${c.tag === d.tag ? '✓' : '·'} ${name(c)} — 유닛 ${Number(c.units)} · ${Number(c.chars).toLocaleString()}자 · 루트 ${esc(c.how || '없음')}` +
+      (c.ms != null ? ` · ${Number(c.ms)}ms` : ''));
     if (d.cands.length > MAX) rows.push(`… 외 ${d.cands.length - MAX}개`);
     const old = d.cands.find(c => c.tag === d.old);
     const verdict = d.old === d.tag
       ? '<b style="color:#16a34a">같음</b>'
       : `<b style="color:#b45309">다름 → 옛 규칙은 ${old ? name(old) : esc(d.old)} (#47 예외로 바꿈)</b>`;
-    return `<b>primary 뽑기</b> 후보 ${d.cands.length}개 · 옛 규칙이면: ${verdict}<br>` + rows.join('<br>');
+    return `<b>primary 뽑기</b>${d.no ? ` (스캔 #${Number(d.no)})` : ''} 후보 ${d.cands.length}개 · 옛 규칙이면: ${verdict}` +
+      (d.limit ? ` · 마감 ${Number(d.limit)}ms` : '') + '<br>' + rows.join('<br>');
   }
 
   // 본문으로 고른 요소와 이유. 루트를 잘못 고르면 유닛 수만으로는 티가 안 날 때가
