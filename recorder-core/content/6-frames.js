@@ -57,13 +57,44 @@
   let primaryKnown = IS_TOP;
   let heldStart = null;
 
+  // 명령을 받는 프레임 범위 = 예전 전달 사슬 그대로 (#93, 12-01 서현 "본문 뽑기가 어긋나면 큰일").
+  //   예전엔 명령을 부모 프레임이 자식에게 하나씩 다시 전달했다 → 확장이 없는 프레임(about:blank · srcdoc —
+  //   manifest match_about_blank:false) 아래의 프레임은 명령을 못 받아 primary 후보도 아니었다(광고 wrapper 안 광고 등).
+  //   background 중계는 탭의 모든 프레임에 보내므로 그대로 두면 그런 프레임이 처음으로 후보가 돼 광고가 본문을 이길 수 있다.
+  //   그래서 부모 프레임이 명령을 처리할 때마다 자식들에게 "연결됨" 표시(내용 없음)만 postMessage 로 보내고,
+  //   그걸 진짜 부모(e.source === window.parent)에게서 받은 프레임만 명령을 처리한다. 받기 전 명령은 잠깐(REACH_WAIT_MS) 들고 있다가
+  //   표시가 오면 받은 순서대로 처리한다(중계와 표시 중 무엇이 먼저 올지 몰라서). 끝내 안 오면 버린다 = 예전에 못 받던 프레임.
+  //   표시에는 명령 · sessionId · 검색어가 없다. 페이지가 흉내 내 봐야 자기 iframe 을 후보로 만드는 것뿐이고,
+  //   그건 페이지가 광고를 그냥 보통 iframe 으로 넣어도 되는 일이라 새로 생기는 힘이 없다.
+  //   확장이 없는 프레임은 답(stat 등)도 안 보낸다 — 예전과 달리 background 를 거치므로 쓸데없이 깨우지 않게.
+  const REACH_WAIT_MS = 3000;
+  let reachable = IS_TOP;
+  let waiting = [];             // 연결 표시 전에 온 명령 { m, at }
+  function pingChildren() {
+    for (let i = 0; i < window.frames.length; i++) {
+      try { window.frames[i].postMessage({ __rbcReach: 1 }, '*'); } catch (e) { /* 닫힌 프레임 */ }
+    }
+  }
+  function run(m) {
+    handleCmd(m);
+    pingChildren();               // 예전 toChildren 자리 — 이 프레임이 받은 명령은 자식도 받을 수 있다
+  }
+  window.addEventListener('message', (e) => {
+    if (reachable || e.source !== window.parent || !e.data || e.data.__rbcReach !== 1) return;
+    reachable = true;
+    const list = waiting;
+    waiting = [];
+    const now = Date.now();
+    for (const w of list) if (now - w.at <= REACH_WAIT_MS) run(w.m);
+  });
+
   // ==========================================================================
   // 전송 (#93) — window.postMessage 대신 background 중계. 11-session 이 frames:out 을 background 로 보내고,
   //   background 가 같은 탭의 프레임에 돌려준 것을 receive() 로 넘긴다(bg-core relay 주석).
   //   페이지 스크립트는 이 통로를 보지도 만들지도 못한다. 전에는 같은 모양의 postMessage 로 기록 정지 · primary 뽑기 ·
   //   검색어 · 청킹 크기를 바꿀 수 있었고, 명령에 실린 sessionId · 검색어가 광고 iframe 에도 보였다.
   // ==========================================================================
-  //   명령: 최상위 → 같은 탭 모든 프레임(중첩 포함 — 전처럼 프레임마다 다시 전달하지 않는다).
+  //   명령: 최상위 → 같은 탭 모든 프레임(중첩 포함). 받는 범위는 아래 "연결 표시"로 예전 전달 사슬과 같게 맞춘다.
   //   하위 프레임이 없으면 보내지 않는다(대부분의 글: background 를 깨우지 않는다).
   //   크롬이 미리 준비 중인 문서(document.prerendering, #88)는 중계하지 않는다(양쪽 다) — 그 문서의 최상위는 frameId 가 0 이
   //   아닐 수 있어(예상) 거절되고, 그 문서 iframe 의 답이 지금 보이는 문서의 최상위로 갈 수 있다.
@@ -74,7 +105,7 @@
 
   //   답: iframe → 최상위.
   function toTop(msg) {
-    if (document.prerendering) return;
+    if (document.prerendering || !reachable) return;
     bus.emit('frames:out', { to: 'top', msg: Object.assign({ tag: TAG }, msg) });
   }
 
@@ -86,7 +117,7 @@
   function send(cmd, extra) {
     const msg = Object.assign({ cmd, id: Math.random().toString(36).slice(2) }, extra || {});
     remember(msg.id);          // 중계가 최상위에도 돌려주므로 먼저 기억한다 — 같은 명령을 두 번 실행하지 않게
-    handleCmd(msg);            // 자기 프레임에도 적용
+    run(msg);                  // 자기 프레임에도 적용 + 자식에게 연결 표시
     toFrames(msg);
   }
 
@@ -136,13 +167,16 @@
     }
   }
 
-  // background 중계로 받은 것 (11-session 이 부른다). window 의 message 는 더 이상 듣지 않는다.
+  // background 중계로 받은 것 (11-session 이 부른다). window 의 message 로는 명령을 받지 않는다(연결 표시만, 위 주석).
   function receive(m) {
     if (!m || typeof m !== 'object') return;
     if (m.cmd) {
       if (!m.id || seenMsg.has(m.id)) return;   // 최상위가 보낸 자기 명령 · 같은 명령 두 번
       remember(m.id);
-      handleCmd(m);
+      if (reachable) { run(m); return; }
+      const now = Date.now();
+      waiting = waiting.filter((w) => now - w.at <= REACH_WAIT_MS).slice(-50);
+      waiting.push({ m, at: now });
       return;
     }
     // 응답은 최상위만 처리한다.

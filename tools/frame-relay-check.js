@@ -5,7 +5,9 @@
 //            serial 줄이 막혀 있어도 중계는 바로 답한다.
 //   6-frames: 진짜 6-frames.js 를 프레임마다 가짜 window 에 올리고, frames:out 을 가짜 background 로 이어
 //            최상위 중복 실행 없음 · 하위 프레임 없으면 안 보냄 · 스캔 번호 · 선출 전 start 보관과 버림 ·
-//            window message 를 더는 안 듣는지를 본다.
+//            window message 로 온 명령은 안 받는지를 본다.
+//   본문 뽑기 비교: 확장이 없는 프레임(about:blank 등)이 낀 프레임 나무를 무작위로 만들어 #93 전 코드(aa3ec8f, git show)와
+//            지금 코드를 똑같이 돌리고, 최상위가 고른 primary 와 scan 을 받은 프레임이 같은지 본다(배달 순서 · 지연도 무작위).
 // 쓰는 법: node tools/frame-relay-check.js
 'use strict';
 const fs = require('fs');
@@ -15,6 +17,9 @@ const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const BG_SRC = fs.readFileSync(path.join(ROOT, 'recorder-core', 'bg-core.js'), 'utf8');
 const FR_SRC = fs.readFileSync(path.join(ROOT, 'recorder-core', 'content', '6-frames.js'), 'utf8');
+// #93 전 6-frames(window.postMessage 로 프레임마다 다시 전달) — 본문 뽑기 결과를 이것과 비교한다
+const OLD_COMMIT = 'aa3ec8f';
+const FR_OLD = require('child_process').execSync(`git show ${OLD_COMMIT}:recorder-core/content/6-frames.js`, { cwd: ROOT, encoding: 'utf8' });
 
 let failed = 0;
 function ok(cond, name) {
@@ -92,72 +97,87 @@ function makeBus() {
   };
 }
 
-// 한 탭 = 프레임 여러 개 + 가짜 background
-function makeTab(specs) {
+// 한 탭 = 프레임 나무 + 가짜 background.
+//   spec: { tag, parent(최상위는 없음), script(false = 확장 없는 about:blank 등), units, how(루트 판정), pre(미리 준비 중) }
+//   opt.old = #93 전 코드(postMessage 사슬). opt.delay = 배달 지연(ms) 고르는 함수.
+function makeTab(specs, opt) {
+  opt = opt || {};
+  const delay = opt.delay || (() => 1);
+  const src = opt.old ? FR_OLD : FR_SRC;
+  const nodes = specs.map((s) => ({ spec: s, listeners: [], kids: [] }));
+  specs.forEach((s, i) => { if (s.parent != null) nodes[s.parent].kids.push(nodes[i]); });
+  // postMessage: 받는 프레임의 리스너에 { data, source = 보낸 프레임 } 으로. 확장 없는 프레임은 리스너가 없다.
+  const deliver = (to, data, from) => setTimeout(() => { for (const l of to.listeners) l({ data, source: from }); }, delay());
   const frames = [];
   const listened = [];
-  for (const s of specs) {
+  nodes.forEach((n, i) => {
+    const s = n.spec;
+    if (s.script === false) return;
     const bus = makeBus();
     const log = [];
     const RBC = {
-      CFG: { SCAN_RETRY_MAX: 0, SCAN_RETRY_MS: 10, SCAN_COLLECT_MS: 40 },
-      bus, IS_TOP: s.top, TAG: s.tag, dup: false,
+      CFG: { SCAN_RETRY_MAX: 0, SCAN_RETRY_MS: 10, SCAN_COLLECT_MS: 80 },
+      bus, IS_TOP: s.parent == null, TAG: s.tag, dup: false,
       recorder: { isRecording: () => false, query: () => null },
-      stream: { rootInfo: () => null },
+      stream: { rootInfo: () => (s.how ? { how: s.how } : null) },
     };
     const win = {
       RBC,
-      frames: { length: s.children },
-      addEventListener: (type) => listened.push(type),
+      parent: s.parent == null ? n : nodes[s.parent],
+      top: { postMessage: (d) => deliver(nodes[0], d, n) },
+      frames: n.kids.map((k) => ({ postMessage: (d) => deliver(k, d, n) })),
+      addEventListener: (type, fn) => { listened.push(type); if (type === 'message') n.listeners.push(fn); },
     };
     for (const e of ['cmd:scan', 'cmd:start', 'cmd:stop', 'primary:changed', 'frames:out', 'scan:done']) {
       bus.on(e, (d) => log.push([e, d]));
     }
-    bus.on('cmd:scan', () => bus.emit('units:scanned', { count: s.units, chars: s.units * 100 }));
-    vm.runInNewContext(FR_SRC, { window: win, document: { hidden: false, hasFocus: () => true, prerendering: !!s.pre },
-      location: { href: 'https://x.test/' + s.tag }, setTimeout, clearTimeout, URL, console });
-    frames.push({ spec: s, bus, log, RBC });
-  }
-  // 가짜 background: 다음 틱에 옮긴다(실제처럼 비동기)
+    bus.on('cmd:scan', () => bus.emit('units:scanned', { count: s.units || 0, chars: (s.units || 0) * 100 + i }));
+    vm.runInNewContext(src, { window: win, document: { hidden: false, hasFocus: () => true, prerendering: !!s.pre },
+      location: { href: 'https://x.test/' + s.tag }, setTimeout, clearTimeout, URL, Blob: function () {}, console });
+    frames.push({ spec: s, node: n, bus, log, RBC });
+  });
+  // 가짜 background: 명령은 확장이 있는 모든 프레임에, 답은 최상위에 (지연 무작위 가능)
   const relayed = [];
+  const topF = frames.find((g) => g.spec.parent == null);
   for (const f of frames) {
     f.bus.on('frames:out', (d) => {
       relayed.push(d);
-      setTimeout(() => {
-        if (d.to === 'all') for (const g of frames) g.RBC.frames.receive(d.msg);
-        else frames.find((g) => g.spec.top).RBC.frames.receive(d.msg);
-      }, 1);
+      if (d.to === 'all') for (const g of frames) setTimeout(() => g.RBC.frames.receive(d.msg), delay());
+      else setTimeout(() => topF.RBC.frames.receive(d.msg), delay());
     });
   }
-  return { frames, relayed, listened };
+  // 부모가 보낸 "연결됨" 표시를 바로 넣는다(직접 시험용)
+  const reach = (f) => { for (const l of f.node.listeners) l({ data: { __rbcReach: 1 }, source: nodes[f.spec.parent] }); };
+  const fromParent = (f, data) => { for (const l of f.node.listeners) l({ data, source: nodes[f.spec.parent] }); };
+  return { frames, relayed, listened, reach, fromParent, top: topF };
 }
 
 const count = (f, e) => f.log.filter((x) => x[0] === e).length;
+const two = (topUnits, ifrUnits) => [{ tag: 'top00', units: topUnits }, { tag: 'ifr00', parent: 0, units: ifrUnits }];
 
 async function checkFrames() {
   console.log('[6-frames]');
 
   // 미리 준비 중인 문서는 중계 안 함
   {
-    const t0 = makeTab([{ top: true, tag: 'top00', children: 1, units: 5, pre: true }]);
-    t0.frames[0].RBC.frames.doScan();
-    await wait(80);
-    ok(t0.relayed.length === 0 && t0.frames[0].RBC.frames.isPrimary(), '미리 준비 중인 문서는 중계 안 하고 최상위 혼자 선출');
+    const t0 = makeTab([{ tag: 'top00', units: 5, pre: true }, { tag: 'ifr00', parent: 0, units: 9 }]);
+    t0.top.RBC.frames.doScan();
+    await wait(150);
+    ok(t0.relayed.length === 0 && t0.top.RBC.frames.isPrimary(), '미리 준비 중인 문서는 중계 안 하고 최상위 혼자 선출');
   }
 
   // 하위 프레임 없는 글
-  let t = makeTab([{ top: true, tag: 'top00', children: 0, units: 5 }]);
-  t.frames[0].RBC.frames.doScan();
-  await wait(80);
+  let t = makeTab([{ tag: 'top00', units: 5 }]);
+  t.top.RBC.frames.doScan();
+  await wait(150);
   ok(t.relayed.length === 0, '하위 프레임이 없으면 중계를 안 보낸다');
-  ok(count(t.frames[0], 'cmd:scan') === 1 && t.frames[0].RBC.frames.isPrimary(), '최상위가 혼자 스캔 · primary');
-  ok(!t.listened.includes('message'), 'window message 를 더는 듣지 않는다');
+  ok(count(t.top, 'cmd:scan') === 1 && t.top.RBC.frames.isPrimary(), '최상위가 혼자 스캔 · primary');
 
   // 블로그 PC 모양: 최상위 2 유닛 · 본문 iframe 10 유닛
-  t = makeTab([{ top: true, tag: 'top00', children: 1, units: 2 }, { top: false, tag: 'ifr00', children: 0, units: 10 }]);
+  t = makeTab(two(2, 10));
   const [top, ifr] = t.frames;
   top.RBC.frames.doScan();
-  await wait(100);
+  await wait(150);
   ok(count(top, 'cmd:scan') === 1, '최상위는 자기 scan 명령을 한 번만 실행(중계가 돌려줘도)');
   ok(count(ifr, 'cmd:scan') === 1, 'iframe 도 scan 을 한 번 받음');
   ok(!top.RBC.frames.isPrimary() && ifr.RBC.frames.isPrimary(), '본문 iframe 이 primary');
@@ -166,28 +186,52 @@ async function checkFrames() {
   // 앞 스캔 번호의 늦은 답은 후보에 안 들어간다
   top.RBC.frames.doScan();
   top.RBC.frames.receive({ res: 'scan', no: 1, tag: 'late0', units: 999, chars: 1 });
-  await wait(100);
+  await wait(150);
   ok(top.RBC.frames.primaryTag() === 'ifr00', '앞 스캔의 늦은 답(유닛 999)은 무시');
 
-  // 선출 전 start 보관: start → primary(자기) → 시작
-  t = makeTab([{ top: true, tag: 'top00', children: 1, units: 0 }, { top: false, tag: 'ifr00', children: 0, units: 10 }]);
+  // window message 로 온 명령은 안 받는다 (진짜 부모가 보내도)
+  t = makeTab(two(0, 10));
   let f = t.frames[1];
+  t.reach(f);
+  t.fromParent(f, { __rbc: 1, cmd: 'stop', id: 'w1', reason: 'user' });
+  t.fromParent(f, { __rbc: 1, cmd: 'primary', id: 'w2', tag: 'evil' });
+  ok(count(f, 'cmd:stop') === 0 && count(f, 'primary:changed') === 0, 'window message 로 흉내 낸 명령은 무시');
+
+  // 연결 표시 전에 온 명령은 들고 있다가 표시가 오면 순서대로
+  t = makeTab(two(0, 10));
+  f = t.frames[1];
+  f.RBC.frames.receive({ cmd: 'primary', id: 'p1', tag: 'ifr00' });
+  f.RBC.frames.receive({ cmd: 'start', id: 's1', sessionId: 'S' });
+  ok(count(f, 'primary:changed') === 0, '연결 표시 전 명령은 바로 적용하지 않음');
+  t.reach(f);
+  ok(count(f, 'primary:changed') === 1 && count(f, 'cmd:start') === 1, '표시가 오면 받은 순서대로 적용');
+  t = makeTab(two(0, 10));
+  f = t.frames[1];
+  f.RBC.frames.receive({ cmd: 'stop', id: 'x1', reason: 'user' });
+  ok(count(f, 'cmd:stop') === 0, '표시가 끝내 안 오면 명령을 안 받음(예전에 못 받던 프레임)');
+
+  // 선출 전 start 보관: start → primary(자기) → 시작
+  t = makeTab(two(0, 10));
+  f = t.frames[1];
+  t.reach(f);
   f.RBC.frames.receive({ cmd: 'start', id: 's1', sessionId: 'S' });
   ok(count(f, 'cmd:start') === 0, 'primary 를 모르는 iframe 은 start 를 바로 적용하지 않음');
   f.RBC.frames.receive({ cmd: 'primary', id: 'p1', tag: 'ifr00' });
   ok(count(f, 'cmd:start') === 1 && f.log.find((x) => x[0] === 'cmd:start')[1].sessionId === 'S', 'primary 를 받자 보관한 start 적용');
 
   // start → stop → primary: 시작하면 안 된다
-  t = makeTab([{ top: true, tag: 'top00', children: 1, units: 0 }, { top: false, tag: 'ifr00', children: 0, units: 10 }]);
+  t = makeTab(two(0, 10));
   f = t.frames[1];
+  t.reach(f);
   f.RBC.frames.receive({ cmd: 'start', id: 's1', sessionId: 'S' });
   f.RBC.frames.receive({ cmd: 'stop', id: 't1', reason: 'user' });
   f.RBC.frames.receive({ cmd: 'primary', id: 'p1', tag: 'ifr00' });
   ok(count(f, 'cmd:start') === 0, 'start → stop → primary 순서면 시작 안 함');
 
   // 세션 교체: 새 start 가 옛 것을 갈아 끼움
-  t = makeTab([{ top: true, tag: 'top00', children: 1, units: 0 }, { top: false, tag: 'ifr00', children: 0, units: 10 }]);
+  t = makeTab(two(0, 10));
   f = t.frames[1];
+  t.reach(f);
   f.RBC.frames.receive({ cmd: 'start', id: 's1', sessionId: 'OLD' });
   f.RBC.frames.receive({ cmd: 'start', id: 's2', sessionId: 'NEW' });
   f.RBC.frames.receive({ cmd: 'primary', id: 'p1', tag: 'ifr00' });
@@ -195,8 +239,9 @@ async function checkFrames() {
   ok(starts.length === 1 && starts[0][1].sessionId === 'NEW', '새 start 만 적용(세션 교체)');
 
   // 다른 프레임이 primary 면 보관분 버림
-  t = makeTab([{ top: true, tag: 'top00', children: 1, units: 0 }, { top: false, tag: 'ifr00', children: 0, units: 10 }]);
+  t = makeTab(two(0, 10));
   f = t.frames[1];
+  t.reach(f);
   f.RBC.frames.receive({ cmd: 'start', id: 's1', sessionId: 'S' });
   f.RBC.frames.receive({ cmd: 'primary', id: 'p1', tag: 'other' });
   f.RBC.frames.receive({ cmd: 'primary', id: 'p2', tag: 'ifr00' });
@@ -210,10 +255,11 @@ async function checkFrames() {
   ok(count(f, 'cmd:stop') === 1, 'id 없는 명령은 버림');
 
   // iframe stat 중계 줄이기
-  t = makeTab([{ top: true, tag: 'top00', children: 1, units: 0 }, { top: false, tag: 'ifr00', children: 0, units: 10 }]);
+  t = makeTab(two(0, 10));
   f = t.frames[1];
+  t.reach(f);
   const got = [];
-  t.frames[0].bus.on('stat', (s) => got.push(s));
+  t.top.bus.on('stat', (s) => got.push(s));
   const st = (n, extra) => f.bus.emit('stat', Object.assign({ res: 'stat', tag: 'ifr00', recording: true, settling: null,
     units: 10, isPrimary: true, samples: n }, extra || {}));
   st(1); st(2); st(3); st(4);
@@ -227,11 +273,75 @@ async function checkFrames() {
   ok(got.length === 3 && got[2].samples === 6 && got[2].recording === false, '상태가 바뀌면 바로 보냄');
   await wait(1100);
   ok(got.length === 3, '들고 있던 옛 값(5)은 상태 바뀔 때 버려 나중에 덮지 않음');
+  t = makeTab([{ tag: 'top00', units: 0 }, { tag: 'blank', parent: 0, script: false }, { tag: 'ad000', parent: 1, units: 9 }]);
+  const got2 = [];
+  t.top.bus.on('stat', (s) => got2.push(s));
+  t.frames[1].bus.emit('stat', { res: 'stat', tag: 'ad000', recording: false, units: 9 });
+  await wait(30);
+  ok(got2.length === 0, '확장 없는 프레임 아래 프레임은 stat 도 안 보냄');
+}
+
+// ---------------------------------------------------------------------------
+// 본문 뽑기: #93 전 코드와 같은 프레임을 고르는가
+// ---------------------------------------------------------------------------
+async function elect(specs, old, delay) {
+  const t = makeTab(specs, { old, delay });
+  t.top.RBC.frames.doScan();
+  await wait(220);
+  return {
+    pick: t.top.RBC.frames.primaryTag(),
+    scanned: t.frames.filter((g) => count(g, 'cmd:scan') > 0).map((g) => g.spec.tag).sort().join(','),
+    primaries: t.frames.filter((g) => g.RBC.frames.isPrimary()).map((g) => g.spec.tag).sort().join(','),
+  };
+}
+
+async function checkElection() {
+  console.log('[본문 뽑기 — #93 전 코드(aa3ec8f)와 비교]');
+  const HOWS = ['semantic', 'site', 'body', 'fallback', null];
+  // 검토에서 나온 세 경우
+  const fixed = [
+    ['바깥 본문 · 빈 창 안 글 많은 광고', [{ tag: 'top00', units: 5, how: 'body' },
+      { tag: 'blank', parent: 0, script: false }, { tag: 'ad000', parent: 1, units: 20, how: 'fallback' }]],
+    ['본문 iframe · 빈 창 안 글 많은 광고', [{ tag: 'top00', units: 1, how: 'body' }, { tag: 'main0', parent: 0, units: 10, how: 'semantic' },
+      { tag: 'blank', parent: 0, script: false }, { tag: 'ad000', parent: 2, units: 30, how: 'fallback' }]],
+    ['바깥 semantic · 빈 창 안 광고 fallback', [{ tag: 'top00', units: 5, how: 'semantic' },
+      { tag: 'blank', parent: 0, script: false }, { tag: 'ad000', parent: 1, units: 20, how: 'fallback' }]],
+  ];
+  for (const [name, specs] of fixed) {
+    const a = await elect(specs, true);
+    const b = await elect(specs, false);
+    ok(a.pick === b.pick && a.scanned === b.scanned, `${name}: 예전 ${a.pick} · 지금 ${b.pick}`);
+  }
+  // 무작위 나무 (지연 · 배달 순서도 무작위)
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const N = 120;
+  let same = 0;
+  const bad = [];
+  const jobs = [];
+  for (let k = 0; k < N; k++) {
+    const n = 2 + Math.floor(rnd() * 6);
+    const specs = [{ tag: 't' + k + '_0', units: Math.floor(rnd() * 12), how: HOWS[Math.floor(rnd() * HOWS.length)] }];
+    for (let i = 1; i < n; i++) {
+      specs.push({ tag: 't' + k + '_' + i, parent: Math.floor(rnd() * i), script: rnd() > 0.3,
+        units: Math.floor(rnd() * 30), how: HOWS[Math.floor(rnd() * HOWS.length)] });
+    }
+    const d = () => Math.floor(rnd() * 6);
+    jobs.push(() => Promise.all([elect(specs, true, d), elect(specs, false, d)]).then(([a, b]) => {
+      if (a.pick === b.pick && a.scanned === b.scanned && a.primaries === b.primaries) same++;
+      else bad.push({ specs, a, b });
+    }));
+  }
+  // 10개씩 — 한꺼번에 수백 개를 돌리면 타이머가 밀려 선출 창(80ms)을 넘기는 가짜 차이가 생긴다
+  for (let i = 0; i < jobs.length; i += 10) await Promise.all(jobs.slice(i, i + 10).map((j) => j()));
+  ok(same === N, `무작위 프레임 나무 ${N}개: 고른 primary · scan 받은 프레임 · primary 라고 아는 프레임이 예전과 같음 (${same}/${N})`);
+  for (const x of bad.slice(0, 3)) console.log('    다름:', JSON.stringify(x));
 }
 
 (async () => {
   await checkBg();
   await checkFrames();
+  await checkElection();
   console.log(failed ? `실패 ${failed}개` : '전부 통과');
   process.exit(failed ? 1 : 0);
 })();
