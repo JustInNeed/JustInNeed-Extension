@@ -36,6 +36,10 @@
  *   열림 = 팝업 문서가 만들어진 때(performance.now() 의 0). background 응답이 크면 서비스 워커 깨우기 · 줄(serial) 대기,
  *   작으면 팝업 그리기나 크롬 쪽 — 원인을 숫자로 가른 뒤 고친다. 기록 데이터와 무관.
  *
+ * 첫 기록 전 수집 안내(#95): status.notice.ok 가 아니면 [기록 시작]이 안내 카드(v-notice)를 연다. [확인하고 기록 시작] =
+ *   noticeOk → start. 확인 전 시작은 background 가 거절한다(why 'no-notice') — 이 화면은 그걸 먼저 보여 줄 뿐.
+ *   기록 화면 아래 "수집 안내 확인함 · 날짜 [수집 안내 보기]"로 언제든 다시 볼 수 있다(그때 카드는 시작 없이 [닫기]만).
+ *
  * 화면은 기본이 '불러오는 중…' 이고 첫 render 가 지운다. 스크립트가 안 뜨면 그 문구에서
  * 멈춰 보인다 (빈 화면으로 조용히 실패하지 않게).
  * ========================================================================== */
@@ -79,6 +83,7 @@
   let st = null;
   let preparing = false;      // 기록 시작 뒤 본문 준비 중 (이 창이 닫히기 전까지)
   let tabId = null;           // 지금 창의 활성 탭 — 본문 준비 확인(ping) 대상
+  let noticeMode = null;      // 안내 카드: null 닫힘 · 'start' 확인하면 시작 · 'view' 다시 보기 (#95)
 
   function render() {
     $('loading').hidden = true;
@@ -99,7 +104,14 @@
     const k = st.sink;
     $('login-sink').textContent = k && k.queued ? `보내지 못한 청크 ${k.queued}개가 있어요 — 로그인하면 보내요 (3일 지나면 지워져요)` : '';
     $('login-sink').hidden = !(k && k.queued);
-    if (needLogin) return;
+    if (needLogin) { $('v-notice').hidden = true; return; }
+    const noticeOn = !!noticeMode && !st.recording;
+    $('v-notice').hidden = !noticeOn;
+    $('v-main').hidden = noticeOn;
+    $('btn-notice-ok').hidden = noticeMode !== 'start';
+    $('notice-privacy').href = st.privacy || '#';
+    const n = st.notice;
+    $('notice-at').textContent = n && n.ok ? `수집 안내 확인함 · ${new Date(n.at).toLocaleString()}` : '수집 안내를 아직 확인하지 않았어요';
     renderSink(k);
     const sk = st.recording && tabId != null && st.skipTabs ? st.skipTabs[tabId] : null;   // 기록 안 하는 사이트 (#49)
     $('dot').classList.toggle('on', st.recording && !sk);
@@ -180,6 +192,10 @@
     try {
       if (st.recording) {
         await bg({ rbc: 'stop', reason: 'user' });
+      } else if (!st.notice || !st.notice.ok) {
+        noticeMode = 'start';             // 첫 기록 전 수집 안내 (#95) — 확인하면 시작
+        render();
+        return;
       } else {
         await bg({ rbc: 'start' });
         waitReady();                      // 본문 준비가 끝나면 닫힌다 — 시작 = 페이지로 돌아감
@@ -189,6 +205,34 @@
       show(e.message);
     }
     await refresh();
+  });
+
+  // 수집 안내 (#95): [확인하고 기록 시작] = 확인 저장 → 시작. 저장이 실패하면 시작하지 않는다(원문은 빨간 줄)
+  $('btn-notice-ok').addEventListener('click', async () => {
+    show(null);
+    $('btn-notice-ok').disabled = true;
+    try {
+      await bg({ rbc: 'noticeOk' });
+      await bg({ rbc: 'start' });
+      noticeMode = null;
+      waitReady();
+      return;
+    } catch (e) {
+      show(e.message);
+    }
+    $('btn-notice-ok').disabled = false;
+    await refresh();
+  });
+  $('btn-notice-cancel').addEventListener('click', () => { noticeMode = null; show(null); if (st) render(); });
+  $('btn-notice-view').addEventListener('click', () => { noticeMode = 'view'; if (st) render(); });
+  $('notice-privacy').addEventListener('click', async (ev) => {
+    ev.preventDefault();
+    try {
+      if (!st || !st.privacy) throw new Error('주소를 아직 못 받았습니다 — 잠시 뒤 다시 눌러 주세요');
+      await chrome.tabs.create({ url: st.privacy });
+    } catch (e) {
+      show(`개인정보처리방침을 열지 못했습니다. (${e.message || e})`);
+    }
   });
 
   // 보내지 않은 청크 지우기 (#40): 두 번 눌러야 지운다(기록 시작과 같은 방식). 지운 수는 따로 남기지 않는다(11-05 서현).
