@@ -106,6 +106,8 @@
       .rbc-art-box.tbl > span{ background:rgba(22,163,74,.95); left:auto; right:-4px; }
       .rbc-art-box.lay{ border:2px dotted rgba(107,114,128,.95); }
       .rbc-art-box.lay > span{ background:rgba(107,114,128,.8); left:auto; right:-4px; }
+      .rbc-art-box.edit{ border:3px dotted rgba(234,88,12,.95); }
+      .rbc-art-box.edit > span{ background:rgba(234,88,12,.95); left:auto; right:-4px; top:auto; bottom:-4px; }
       #rbc-cell{ position:fixed; z-index:2147483646; pointer-events:none; font:12px/18px monospace; padding:0 6px;
         color:#fff; background:rgba(22,163,74,.95); border-radius:3px; white-space:nowrap; display:none; }
     `;
@@ -253,8 +255,10 @@
     const nAd = RBC.stream.adWidgets().length;
     // 그 뒤에 표 (#54): 자료 표(= 표 유닛이 될 표) 초록 점선 · 배치용 표 회색 점점선. 이름표는 오른쪽 위(본문 상자 이름표와 안 겹치게)
     const tbls = RBC.stream.tables(), lays = RBC.stream.layouts();
+    // 맨 뒤에 스트림 글이 든 편집 칸 (#95) 주황 점선 — 입력창이면 친 글이 기록되는 자리
+    const eds = RBC.stream.editables();
     const els = (ok ? a.boxEls.concat(a.skipEls) : []).concat(RBC.stream.adWidgets(),
-      tbls.map(t => t.el), lays.map(l => l.el));
+      tbls.map(t => t.el), lays.map(l => l.el), eds.map(e => e.el));
     const nT = nBox + nSkip + nAd;
     if (!boxLayer) {
       boxLayer = document.createElement('div');
@@ -274,6 +278,12 @@
       if (!el || !el.isConnected) { d.style.display = 'none'; continue; }
       const b = el.getBoundingClientRect();
       d.style.cssText = `display:block;left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px;`;
+      if (i >= nT + tbls.length + lays.length) {
+        if (el.checkVisibility && !el.checkVisibility()) { d.style.display = 'none'; continue; }   // 접힌 칸 속 (표와 같은 기준)
+        d.className = 'rbc-art-box edit';
+        d.firstChild.textContent = `편집 칸 · 글 ${eds[i - nT - tbls.length - lays.length].chars}자 기록됨 (입력창이면 새는 것)`;
+        continue;
+      }
       if (i >= nT) {
         // 접혀 안 그려지는 표(닫힌 <details> 속 — 나무위키 [ 목록 ] 등)는 크롬이 펼친 자리 사각형을 줘서 화면 아래까지
         //   긴 점선이 됐다(#72). vis 는 3-hittest 가 이미 checkVisibility 로 뺀다 — 테두리도 같은 기준으로 숨긴다.

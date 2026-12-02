@@ -65,6 +65,11 @@
     margin-bottom: 12px; padding: 10px 12px; border-radius: var(--radius-ctl); font-size: 13px;
     background: var(--red-tint); border: 1px solid var(--red-line); color: var(--red-ink); word-break: break-all;
   }
+  /* 첫 기록 전 수집 안내 (#95) */
+  .notice h3 { margin: 12px 0 4px; font-size: 13px; }
+  .notice ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--sub); }
+  .notice li { margin: 2px 0; }
+  .notice a { color: var(--green-ink); font-weight: 600; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -95,7 +100,36 @@
     <p class="hint">웹페이지에서 로그인하면 확장 프로그램에서도 연동돼요.<br>로그인해야 기록을 시작할 수 있어요.</p>
     <button id="btn-login" type="button" class="primary">로그인하러 가기</button>
     <div class="err" id="login-err" hidden></div>
+    <div class="note" id="login-note" hidden></div>
     <div class="note" id="login-sink" hidden></div>
+  </section>
+
+  <!-- 첫 기록 전 수집 안내 (#95). 확인하기 전에는 background 가 시작을 거절한다(why 'no-notice').
+       내용 = 웹 /privacy 와 같은 항목 — 바꾸면 bg-auth.js NOTICE_V 를 올리고 웹 /privacy 도 같이 -->
+  <section id="v-notice" class="card notice" hidden>
+    <div class="state">기록하기 전에 확인해 주세요</div>
+    <h3>[기록 시작]을 누르면 모으는 것</h3>
+    <ul>
+      <li>읽은 페이지의 주소 · 제목 · 직전 페이지 주소, 검색해서 왔으면 그 검색어</li>
+      <li>읽은 페이지의 본문(문단 단위)과 그중 어느 부분이 화면에 보였는지 — 화면 밖 문단도 포함될 수 있어요</li>
+      <li>스크롤 위치, 마우스 커서 위치와 움직임</li>
+      <li>선택하거나 복사한 글</li>
+      <li>탭 · 창을 오간 시각</li>
+    </ul>
+    <h3>쓰는 곳</h3>
+    <ul>
+      <li>30초마다 JustInNeed 서버로 보내, 오래 · 집중해서 읽은 부분을 골라 요약 · 마인드맵을 만들어요.</li>
+      <li>요약할 때 골라낸 본문 글 · 제목 · 검색어를 OpenAI(GPT)에 보내요.</li>
+    </ul>
+    <h3>알아 둘 것</h3>
+    <ul>
+      <li>정지하기 전까지 다른 탭 · 다른 사이트로 옮겨도 기록이 이어져요.</li>
+      <li>비밀번호 · 입력 칸(검색창 등)에 쓴 내용, 수집 제외로 정한 사이트는 모으지 않아요. 다만 글 본문 안의 편집 칸(댓글 편집기 · 노션 문서 등)에 쓴 글은 본문처럼 기록될 수 있어요.</li>
+      <li>멈추려면 이 창에서 [기록 정지]. 서버로 간 기록은 웹 [내 기록]에서 지울 수 있어요.</li>
+    </ul>
+    <p class="hint"><a id="notice-privacy" href="#" target="_blank" rel="noopener">개인정보처리방침 전체 보기</a></p>
+    <button id="btn-notice-ok" type="button" class="primary">확인하고 기록 시작</button>
+    <button id="btn-notice-cancel" type="button" class="small">닫기</button>
   </section>
 
   <section id="v-main" class="card" hidden>
@@ -111,10 +145,11 @@
     <div class="note" id="sink"></div>
     <div class="note" id="sink-sent" hidden></div>
     <div class="err" id="sink-err" hidden></div>
-    <button id="btn-clear" type="button" class="small" hidden>보내지 않은 청크 지우기</button>
+    <button id="btn-clear" type="button" class="small" hidden>이 브라우저의 기록 지우기</button>
     <button id="btn-web" type="button" class="small">웹에서 내 기록 보기</button>
-    <div class="hint">기록은 30초마다 서버로 보내요. 이 브라우저의 기록은 다음에 새로 시작할 때 지워져요.
-      파일로 남기려면 디버그 패널의 [내보내기]를 누르세요.</div>
+    <div class="hint">기록은 30초마다 서버로 보내요. 이 브라우저에 남은 기록은 다음에 새로 시작할 때나 [이 브라우저의 기록 지우기]로 지워져요.
+      서버로 간 기록은 웹 [내 기록]에서 지울 수 있어요.</div>
+    <div class="note"><span id="notice-at"></span><button id="btn-notice-view" type="button" class="link">수집 안내 보기</button></div>
     <label class="opt"><input type="checkbox" id="f-panel"> 디버그 패널 보이기</label>
   </section>
 

@@ -103,6 +103,10 @@
  *   contentRoot 안에 있는 경우. findContentRoot 가 article/main 을 먼저
  *   고르고 댓글 영역은 보통 그 바깥이라 실제로 걸리는 경우가 드물다.
  *   확정 정책은 제외 URL 설정 + 원문 저장 범위와 함께 따로 정한다.
+ *   #95(12-01 서현 — "미룸" 번복, 스토어 제출 전): 새는 곳을 사이트별로 막기로. 먼저 디버그에서 보이게 했다 —
+ *   커밋마다 스트림 글이 든 편집 칸(가장 바깥 contenteditable)을 editables() 로 모아 패널 루트 줄 · 오버레이 주황 점선으로.
+ *   기록 데이터(meta.root 등)에는 안 넣는다. 조사(12-01 브라우저): Gemini 입력창(rich-textarea, role=textbox)은
+ *   사이트 루트 chat-window #chat-history 밖이라 안 샌다. ChatGPT · Claude 도 루트가 대화 칸만이라 입력창이 밖일 것(예상, 로그인 필요해 미확인).
  *   (claude/0-5-입력텍스트-제외-검토.md)
  * ========================================================================== */
 (() => {
@@ -734,6 +738,24 @@
     sig = buildSig(raw);
     nodeIndex = new Map();
     for (const s of segs) nodeIndex.set(s.node, s);
+    editInfo = null;                                       // 편집 칸 (#95) — 패널 · 오버레이가 물을 때 센다
+  }
+
+  // 스트림 글이 든 편집 칸 (#95, 디버그 표시 전용 — 기록 데이터 아님). 가장 바깥 contenteditable 마다 글자 수.
+  //   입력창(댓글 · 채팅)이면 친 글이 본문처럼 기록되는 자리. 노션처럼 문서 전체가 편집 칸인 사이트도 여기 잡힌다(정상).
+  let editInfo = null;
+  function editables() {
+    if (editInfo) return editInfo;
+    const by = new Map();
+    for (const sg of segs) {
+      const pe = sg.node && sg.node.parentElement;
+      if (!pe || !pe.isContentEditable) continue;
+      let top = pe;
+      while (top.parentElement && top.parentElement.isContentEditable) top = top.parentElement;
+      by.set(top, (by.get(top) || 0) + (sg.node.nodeValue || '').length);
+    }
+    editInfo = Array.from(by, ([el, chars]) => ({ el, chars }));
+    return editInfo;
   }
 
   // ==========================================================================
@@ -1331,6 +1353,7 @@
     article,                            // 판정 요약 { status, why, ratio, min, decided, ms, boxes, boxEls }
     visClipOf,                          // 노드 → vis 를 자를 칸 | null (#72, 3-hittest)
     adWidgets: () => Array.from(document.querySelectorAll(AD_WIDGETS)),   // 스트림에서 뺀 본문 아닌 위젯 칸 (#51 · #53, 오버레이용)
+    editables,                          // 스트림 글이 든 편집 칸 [{ el, chars }] (#95, 패널 · 오버레이용)
     tables: () => tables,               // 자료 표 (#54) [{ el, start, end, rows, cols, why }]
     layouts: () => layouts,             // 글자가 든 배치용 표 (#54) [{ el, why }] — 오버레이용
     tableStat: () => ({                 // 패널용 (#54)
