@@ -155,9 +155,7 @@ store() {
   # 디버그 패널 켜는 칸을 숨긴다(11-30 서현 — 개발자용). 패널 기본값이 꺼짐이라 칸이 없으면 켤 길이 없다. 코드(8-overlay · 9-panel)는 그대로
   swap "$rel/service/popup.html" '<label class="opt"><input type="checkbox" id="f-panel">' '<label class="opt" style="display:none"><input type="checkbox" id="f-panel">' ||
     { rm -rf "${rel:?}/service"; echo "팝업 디버그 칸 숨기기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
-  swap "$rel/service/popup.html" '
-      파일로 남기려면 디버그 패널의 [내보내기]를 누르세요.' '' ||
-    { rm -rf "${rel:?}/service"; echo "팝업 '디버그 패널 [내보내기]' 안내 빼기 실패 — popup.html 줄 모양이 바뀌었는지 볼 것" >&2; return 1; }
+  # '디버그 패널 [내보내기]' 안내 문장은 #95 가 팝업에서 아예 뺐다(12-02) — 여기서 따로 지울 것 없음. 아래 zip 검사가 남았는지 본다
   # 팝업 머리의 "실사용" 표시(팀 안 말)를 뺀다(11-30 서현). 로컬 build/service 에는 그대로 — 버전 구분용
   swap "$rel/service/popup.html" '
     <span class="mode">실사용</span>' '' ||
