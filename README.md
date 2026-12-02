@@ -7,7 +7,7 @@
 <h2 align="center">JustInNeed</h2>
 
 <p align="center">
-  웹에서 읽은 글을 <strong>나중에 다시 찾아볼 수 있게</strong> 정리해 주는 <strong>Chrome 확장 프로그램</strong>이에요.
+  웹에서 읽은 글을 <strong>나중에 다시 찾아볼 수 있게</strong> 정리해 주는 <strong>Chrome 확장 프로그램</strong>.
 </p>
 
 <p align="center">
