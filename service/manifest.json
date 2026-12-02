@@ -3,7 +3,7 @@
   "name": "JustInNeed",
   "version": "1.0.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0XRyQ/bIymz/Zz68mClhS5GrpuWxJlsUjOZnxDRpU/aklCk2hv/4R+XCv+AZLuVLaPpUHCvSBe8YgaNJTdkUu2XBrLj6WqyVLMAc+mIBtRmkBdQZZLcfLWnuu8yRx7wgWPB3B+O7lHBkkjAR9gN3EwZTZEM0vuP28/YAD25TXCfv19VBdEr0lt/l03rwJMbZccwbJvCceIF1uAWmuCiARGsFMI4Czu38mevsA8jbWugIT4ccveZ57I5A1+APAhDKcF/1y4Yyomi93khrXrfJK/ezabXZSs1SLW9+IXd03sO5Hgz7o+INjABeQ3I2kLetRzYpJDhfCCCyDEEL1R7iKwIDAQAB",
-  "description": "웹 글을 읽는 동안 스크롤 · 커서 · 화면에 보인 글을 기록해, 집중해서 읽은 부분을 JustInNeed 에서 요약해 보여 줍니다.",
+  "description": "사용자가 웹페이지를 읽는 동안 스크롤 · 커서 위치와 같은 사용자의 읽기 행동을 기록해, 집중해서 읽은 부분을 요약해 보여 줍니다.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
