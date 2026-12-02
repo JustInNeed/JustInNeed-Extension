@@ -9,7 +9,8 @@
  *   (데이터 수집 버전은 내보내기 전 기록이 진짜 사라지므로 두 번 누르기가 남아 있다.)
  *
  * 기록 시작 뒤 "본문 준비 중": 데이터 수집 버전 popup.js 와 같은 규칙(#19 서현 요청). 시작을 누르면 바로 닫지 않고
- *   이 탭에 ping 을 보내 기록이 실제로 시작되면(recording && !settling) 닫힌다. ping 실패 · PREP_MAX_MS 지남도 닫힌다.
+ *   이 탭에 ping 을 보내 기록이 실제로 시작되면(recording && !settling) 닫힌다.
+ *   ping 실패(기록 못 하는 화면) · PREP_MAX_MS 지남은 닫지 않고 이유를 빨간 줄에 남긴다(#96 — 전엔 말없이 닫혔다).
  *
  * 디버그 패널 보이기는 데이터 수집 버전의 참여 정보 페이지와 같은 키(chrome.storage.local 'ui:panel')에
  *   직접 쓴다. 11-session 이 그 키를 보고 패널을 켠다. 실사용 버전에는 그 페이지가 없어 여기 둔다.
@@ -21,7 +22,7 @@
  *   그 아래 "보냄 #n · N초 전" (지운 청크가 있으면 그 수), 자르기 · 보내기 실패 원문은 빨간 줄.
  *   로그아웃 화면에도 못 보낸 청크 수를 띄운다(로그인하면 보냄).
  *   마지막 청크를 만든 뒤에 늦게 와서 청크에 못 넣은 기록이 있으면 그 수도 띄운다(정지 뒤 조용해질 때까지 최대 약 35초 기다림).
- *   [보내지 않은 청크 지우기](#40): 보낼 청크가 있을 때만 보인다. 두 번 눌러야 지운다. 기록 중 · 마지막 청크 만드는 중엔
+ *   [이 브라우저의 기록 지우기](#95, 전 #40 [보내지 않은 청크 지우기]): 보낼 청크나 원본 기록이 있을 때만 보인다. 원본 로그까지 지운다(clearLocal). 두 번 눌러야 지운다. 기록 중 · 마지막 청크 만드는 중엔
  *   막혀 있고 이유가 버튼 글자로 보인다. background 도 같은 조건으로 다시 거절한다(화면만 믿지 않는다).
  * [웹에서 내 기록 보기](#40): 로그인 화면엔 없다. status 의 web 주소(웹의 내 세션 목록)를 이 창이 직접 새 탭으로 연다(분석 상태 확인용).
  *   background 명령으로 보내면 기록 시작 직후 줄(serial)에 밀려 늦게 열려서 직접 연다(11-06 서현).
@@ -35,6 +36,12 @@
  *   팝업에는 안 띄운다(보기 흉함, 11-09 서현) — 디버그 패널이 11-session 을 거쳐 받아 한 줄로 보여 준다.
  *   열림 = 팝업 문서가 만들어진 때(performance.now() 의 0). background 응답이 크면 서비스 워커 깨우기 · 줄(serial) 대기,
  *   작으면 팝업 그리기나 크롬 쪽 — 원인을 숫자로 가른 뒤 고친다. 기록 데이터와 무관.
+ *
+ * 첫 기록 전 수집 안내(#95): status.notice.ok 가 아니면 [기록 시작]이 안내 카드(v-notice)를 연다. [확인하고 기록 시작] =
+ *   noticeOk → start. 확인 전 시작은 background 가 거절한다(why 'no-notice') — 이 화면은 그걸 먼저 보여 줄 뿐.
+ *   기록 화면 아래 "수집 안내 확인함 · 날짜 [수집 안내 보기]"로 언제든 다시 볼 수 있다(그때 카드는 시작 없이 [닫기]만).
+ *
+ * 수집 제외 목록을 못 받아 시작이 거절되면(why 'no-excl', #95) 쉬운 말 + status.excl.gateErr 원문을 빨간 줄에.
  *
  * 화면은 기본이 '불러오는 중…' 이고 첫 render 가 지운다. 스크립트가 안 뜨면 그 문구에서
  * 멈춰 보인다 (빈 화면으로 조용히 실패하지 않게).
@@ -79,6 +86,7 @@
   let st = null;
   let preparing = false;      // 기록 시작 뒤 본문 준비 중 (이 창이 닫히기 전까지)
   let tabId = null;           // 지금 창의 활성 탭 — 본문 준비 확인(ping) 대상
+  let noticeMode = null;      // 안내 카드: null 닫힘 · 'start' 확인하면 시작 · 'view' 다시 보기 (#95)
 
   function render() {
     $('loading').hidden = true;
@@ -94,12 +102,22 @@
     }
     $('who').textContent = st.login ? `회원 ${st.login.memberId} 로그인됨` : '로그아웃됨 — 이 기록은 시작 때 회원으로 남아요';
     $('btn-logout').hidden = !st.login;
-    $('main-note').textContent = st.loginNote || '';
-    $('main-note').hidden = !st.loginNote;
+    for (const id of ['main-note', 'login-note']) {          // 로그아웃돼 기록을 멈춘 알림(#95)은 로그인 화면에도
+      $(id).textContent = st.loginNote || '';
+      $(id).hidden = !st.loginNote;
+    }
     const k = st.sink;
     $('login-sink').textContent = k && k.queued ? `보내지 못한 청크 ${k.queued}개가 있어요 — 로그인하면 보내요 (3일 지나면 지워져요)` : '';
     $('login-sink').hidden = !(k && k.queued);
-    if (needLogin) return;
+    if (needLogin) { $('v-notice').hidden = true; return; }
+    if (st.recording && noticeMode === 'start') noticeMode = null;   // 다른 곳(웹)에서 시작됨 — 정지 뒤 카드가 다시 뜨지 않게
+    const noticeOn = !!noticeMode && !st.recording;
+    $('v-notice').hidden = !noticeOn;
+    $('v-main').hidden = noticeOn;
+    $('btn-notice-ok').hidden = noticeMode !== 'start';
+    $('notice-privacy').href = st.privacy || '#';
+    const n = st.notice;
+    $('notice-at').textContent = n && n.ok ? `수집 안내 확인함 · ${new Date(n.at).toLocaleString()}` : '수집 안내를 아직 확인하지 않았어요';
     renderSink(k);
     const sk = st.recording && tabId != null && st.skipTabs ? st.skipTabs[tabId] : null;   // 기록 안 하는 사이트 (#49)
     $('dot').classList.toggle('on', st.recording && !sk);
@@ -146,17 +164,18 @@
     renderClear(k);
   }
 
-  // [보내지 않은 청크 지우기] (#40): 보낼 청크가 있을 때만. 기록 중 · 마지막 청크 만드는 중엔 막고 이유를 버튼에.
+  // [이 브라우저의 기록 지우기] (#95, 전 #40 보내지 않은 청크 지우기): 보낼 청크나 브라우저 원본 기록이 있을 때만.
+  //   기록 중 · 마지막 청크 만드는 중엔 막고 이유를 버튼에.
   function renderClear(k) {
     const btn = $('btn-clear');
-    if (!k.queued) { disarmClear(); btn.hidden = true; return; }
+    if (!k.queued && (st.recording || !(st.records > 0))) { disarmClear(); btn.hidden = true; return; }   // 기록 중 원본만 있으면 숨김
     btn.hidden = false;
     const why = st.recording ? '기록 중에는 지울 수 없어요' : k.cutting ? '마지막 청크를 만드는 중이에요 — 잠시 뒤 지울 수 있어요' : null;
     if (why) disarmClear();
     btn.disabled = !!why;
     if (clearTimer) return;
     btn.className = 'small';
-    btn.textContent = why || `보내지 않은 청크 ${k.queued}개 지우기`;
+    btn.textContent = why || '이 브라우저의 기록 지우기';
   }
 
   async function refresh() {
@@ -180,15 +199,56 @@
     try {
       if (st.recording) {
         await bg({ rbc: 'stop', reason: 'user' });
+      } else if (!st.notice || !st.notice.ok) {
+        noticeMode = 'start';             // 첫 기록 전 수집 안내 (#95) — 확인하면 시작
+        render();
+        return;
       } else {
         await bg({ rbc: 'start' });
         waitReady();                      // 본문 준비가 끝나면 닫힌다 — 시작 = 페이지로 돌아감
         return;
       }
     } catch (e) {
-      show(e.message);
+      await showStartErr(e);
     }
     await refresh();
+  });
+
+  // 시작 거절 문구 (#95). 수집 제외 목록을 못 받아 거절(no-excl)이면 쉬운 말 + background 가 남긴 원문
+  async function showStartErr(e) {
+    if (/: no-notice\)/.test(e.message)) { noticeMode = 'start'; show(null); if (st) render(); return; }   // 안내 판이 바뀐 직후 등 — 카드로
+    if (!/: no-excl\)/.test(e.message)) { show(e.message); return; }
+    let raw = '';
+    try { const s2 = await bg({ rbc: 'status' }); raw = s2.excl && s2.excl.gateErr ? ` (${s2.excl.gateErr})` : ''; } catch (e2) { raw = ` (${e2.message})`; }
+    show(`수집 제외 사이트 목록을 서버에서 받지 못해 기록을 시작하지 않았어요. 인터넷 연결을 확인하고 다시 눌러 주세요.${raw}`);
+  }
+
+  // 수집 안내 (#95): [확인하고 기록 시작] = 확인 저장 → 시작. 저장이 실패하면 시작하지 않는다(원문은 빨간 줄)
+  $('btn-notice-ok').addEventListener('click', async () => {
+    show(null);
+    $('btn-notice-ok').disabled = true;
+    try {
+      await bg({ rbc: 'noticeOk' });
+      await bg({ rbc: 'start' });
+      noticeMode = null;
+      waitReady();
+      return;
+    } catch (e) {
+      await showStartErr(e);
+    }
+    $('btn-notice-ok').disabled = false;
+    await refresh();
+  });
+  $('btn-notice-cancel').addEventListener('click', () => { noticeMode = null; show(null); if (st) render(); });
+  $('btn-notice-view').addEventListener('click', () => { noticeMode = 'view'; if (st) render(); });
+  $('notice-privacy').addEventListener('click', async (ev) => {
+    ev.preventDefault();
+    try {
+      if (!st || !st.privacy) throw new Error('주소를 아직 못 받았습니다 — 잠시 뒤 다시 눌러 주세요');
+      await chrome.tabs.create({ url: st.privacy });
+    } catch (e) {
+      show(`개인정보처리방침을 열지 못했습니다. (${e.message || e})`);
+    }
   });
 
   // 보내지 않은 청크 지우기 (#40): 두 번 눌러야 지운다(기록 시작과 같은 방식). 지운 수는 따로 남기지 않는다(11-05 서현).
@@ -200,13 +260,14 @@
     if (!clearTimer) {
       const btn = $('btn-clear');
       btn.className = 'small armed';
-      btn.textContent = `한 번 더 누르면 ${st.sink.queued}개를 지워요 — 서버로 가지 않아요`;
+      const q = st.sink.queued;
+      btn.textContent = q ? `한 번 더 누르면 지워요 — 아직 안 보낸 청크 ${q}개는 서버로 가지 않아요` : '한 번 더 누르면 이 브라우저에 남은 기록을 지워요';
       clearTimer = setTimeout(() => { clearTimer = null; if (st) render(); }, 4000);
       return;
     }
     disarmClear();
     try {
-      await bg({ rbc: 'clearOut' });
+      await bg({ rbc: 'clearLocal' });
     } catch (e) {
       show(e.message);
     }
@@ -248,14 +309,26 @@
   // 기록 시작 뒤: 이 탭이 실제로 기록을 시작할 때까지 기다렸다 닫는다 (데이터 수집 popup.js 와 같은 값).
   //   페이지 쪽 최대 대기(SETTLE_MAX_MS 6초)보다 길게 — 그 안에 대개 풀린다.
   const PREP_MAX_MS = 8000, PREP_POLL_MS = 300;
+  // #96 본문 준비를 못 끝내고 멈춤 — 이유를 보여 주고 버튼을 되살린다(창은 사용자가 닫는다). 원문(err)이 있으면 같이
+  function prepDone(text, err) {
+    preparing = false;
+    $('btn-rec').disabled = false;
+    show(err ? `${text} (${err.message || err})` : text);
+    if (st) render();
+  }
   function waitReady() {
     preparing = true;
     if (st) render();
     const t0 = Date.now();
+    let misses = 0;                                    // ping 연속 실패 — 막 새로고침한 탭은 잠깐 답이 없다 (#96 검토)
     const poll = async () => {
-      let r = null;
-      try { if (tabId != null) r = await chrome.tabs.sendMessage(tabId, { rbc: 'ping' }); } catch (e) { r = null; }
-      if (!r || !r.ok || r.skip || (r.recording && !r.settling) || Date.now() - t0 > PREP_MAX_MS) { window.close(); return; }
+      let r = null, err = null;
+      try { if (tabId != null) r = await chrome.tabs.sendMessage(tabId, { rbc: 'ping' }); } catch (e) { r = null; err = e; }
+      if (r && r.ok && (r.skip || (r.recording && !r.settling))) { window.close(); return; }
+      // #96 그냥 닫지 않고 이유를 한 줄 남긴다. 기록은 시작됐으니 다른 탭에서는 이어진다
+      if (!r || !r.ok) misses++; else misses = 0;
+      if (misses >= 4) { prepDone('이 탭은 기록할 수 없는 화면이에요(크롬 설정 · 확장 화면 · 새로 연 빈 탭 등). 글이 있는 탭으로 가면 기록이 이어져요.', err); return; }
+      if (Date.now() - t0 > PREP_MAX_MS) { prepDone(`본문을 ${PREP_MAX_MS / 1000}초 안에 못 찾았어요. 글이 다 뜨면 이어서 찾아요 — 디버그 패널에서 상태를 볼 수 있어요.`); return; }
       setTimeout(poll, PREP_POLL_MS);
     };
     setTimeout(poll, PREP_POLL_MS);

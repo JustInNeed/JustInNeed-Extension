@@ -19,7 +19,8 @@
  *   JIN_STATUS  → { loggedIn, memberId, version, recording, startedAt }
  *   JIN_CONNECT → { ok, memberId }       코드를 토큰으로 바꿔 저장
  *   JIN_LOGOUT  → { ok }                 토큰 삭제 + 서버에 로그아웃 알림(실패해도 지움)
- *   JIN_START   → { ok, recording, startedAt }   엔진 start 명령 — 팝업 [기록 시작]과 같은 길(로그인 안 했으면 why 'no-login') (#81)
+ *   JIN_START   → { ok, recording, startedAt }   엔진 start 명령 — 팝업 [기록 시작]과 같은 길(로그인 안 했으면 why 'no-login', 수집 안내 확인 전이면 'no-notice' #95) (#81)
+ *   JIN_NOTICE_OK → { ok, at }          수집 안내 확인 저장 — 웹 안내 창 [확인하고 시작] (#95). JIN_STATUS 의 notice = 확인했나
  *   JIN_STOP    → { ok, recording, startedAt }   엔진 stop 명령, reason 'user' — 팝업 정지와 같은 값이라 기록 형식은 그대로 (#81)
  *   recording · startedAt = 웹 사이드바 카드가 몇 초마다 읽는 기록 상태. startedAt 은 기록 시작 시각(ms, 엔진 S.epoch), 기록 중이 아니면 null.
  *   보낸 곳(sender.origin)이 WEB_ORIGINS 가 아니면 거절. manifest externally_connectable 과 같은 목록.
@@ -38,13 +39,23 @@
  *   로그인 안 했으면 기록 시작 거절(why 'no-login', §6 10-31 팀).
  *   start 기록의 tester = { memberId: <회원 id, 숫자> } — BE 가 쓰는 이름 그대로(11-02 서현). 데이터 수집 버전의 tester 와 칸이 다르다.
  *   AI 는 지금 session.tester.testId 를 읽으므로 AI 담당이 memberId 를 읽게 바꿔야 한다(서현이 알림).
- *   기록 중에 로그아웃 · 다른 회원으로 연결돼도 기록은 멈추지 않는다. 그 세션의 tester 는 시작 때 값 그대로.
+ *   기록 중에 로그아웃 · 다른 회원으로 연결 · 로그인이 끝남(재발급 401)이면 기록을 정지한다 — stop reason 'logout'
+ *     (#95, 12-01 서현. 그 전엔 기록이 이어졌다). 저장한 로그인 회원이 바뀌는 곳은 saveAuth 하나라 거기서 본다.
+ *     정지 뒤 마지막 청크는 시작 때 회원 것으로 남아 그 회원이 다시 로그인하면 보낸다(bg-sink 회원 규칙 그대로).
+ *     팝업에 회색 줄 "로그아웃돼서 기록을 멈췄어요". 정지가 실패하면 빨간 줄에 원문.
+ *
+ * --- 첫 기록 전 수집 안내 (#95) --------------------------------------------------
+ *   안내를 확인하기 전에는 기록 시작 거절(why 'no-notice'). 그다음 수집 제외 목록 확인(bg-service exclGate, why 'no-excl'). 막는 곳은 gate 하나 — 팝업 · 웹(JIN_START) · 디버그 패널이 모두 같은 기준.
+ *   팝업이 안내 카드를 보여 주고 [확인하고 기록 시작] → noticeOk 명령 → 'notice' 키에 { v: NOTICE_V, at } → 그다음 start.
+ *   이 브라우저에 한 번(회원마다 아님). 안내 내용이 바뀌면 NOTICE_V 를 올린다 → 모두 다시 확인.
+ *   내용은 웹 개인정보처리방침(WEB_PRIVACY)과 같은 항목 — 바꾸면 popup.html 안내 카드와 웹 /privacy 를 같이.
+ *   'notice' 는 'rec:' 로 시작하지 않아 새 세션 시작 때 로그를 지워도 남는다.
  *
  * 토큰은 content script · 웹 · 콘솔 · 로그로 내보내지 않는다. status 에는 회원 id 만 싣는다.
  * 네트워크를 기다리는 일은 엔진 serial 밖(authSerial)에서 한다 — 그동안 기록 조각(flush)이 막히면 안 된다.
  *   그래서 팝업의 whoami · logout 명령은 일을 걸어 두고 바로 답한다. 결과는 팝업이 1초마다 읽는 status 에 나온다.
  * ========================================================================== */
-/* global VERSION, handlers, S, ready, handle */
+/* global VERSION, handlers, S, ready, handle, exclGate, exclState */
 'use strict';
 
 const PROD_API = 'https://api.justinneed.xyz';
@@ -54,6 +65,7 @@ const API_BASE = PROD_API;                                         // manifest h
 const WEB_BASE = PROD_WEB;
 const WEB_CONNECT = WEB_BASE + '/extension/connect';              // 웹 연결 페이지 (웹 레포에 만들 것, 청크 3)
 const WEB_SESSIONS = WEB_BASE + '/sessions';                       // 웹의 내 세션 목록 — 분석 상태가 보인다 (#40)
+const WEB_PRIVACY = WEB_BASE + '/privacy';                         // 개인정보처리방침 — 팝업 안내 카드의 링크 (#95)
 const WEB_ORIGINS = [WEB_BASE];                                    // manifest externally_connectable 과 같아야 한다
 //   localhost:3000 은 뺐다(검토 11-02) — 사용자 컴퓨터의 아무 개발 서버나 회원 id 를 읽거나 다른 계정을 연결할 수 있어서.
 //   운영 서버 CORS 가 localhost 를 막아 쓸 일도 없다. 웹을 로컬 BE 로 개발할 때만 여기 · manifest 에 잠깐 더한다.
@@ -63,16 +75,21 @@ const LOGIN_TAB_MAX_MS = 10 * 60 * 1000;   // 로그인 탭 기록의 수명. �
 const K_MSG = 'auth:msg';         // 팝업에 띄울 실패 · 알림 문구. 서비스 워커가 쉬었다 깨도 남게 storage.session 에
 const API_TIMEOUT_MS = 30 * 1000; // 서버 응답을 기다리는 한도 — 넘으면 실패. 아주 느린 와이파이도 기다리되, 영영 멈추지는 않게
 const RETURN_DELAY_MS = 1200;      // 연결 뒤 로그인 탭을 닫기까지 — 웹이 "연결됐어요"를 보여 줄 틈
+const K_NOTICE = 'notice';         // 첫 기록 전 수집 안내를 확인함 { v, at } (#95)
+const NOTICE_V = 1;                // 안내 내용 판 — 올리면 모두 다시 확인
 
 let A = null;          // { accessToken, refreshToken, memberId, at, checkedAt } | null
 let loginGen = 0;      // 로그아웃할 때마다 +1. 연결이 서버를 기다리는 사이 로그아웃됐으면 새 토큰을 버린다
 let authErr = null;    // 마지막 실패 원문 (팝업 빨간 줄). 성공하면 지운다
 let authNote = null;   // 실패는 아니지만 알릴 것 (팝업 회색 줄) — 예: 팝업을 저절로 못 엶
 let noteSeen = false;  // 그 알림을 팝업이 한 번 보여 줬는가 (#66) — 다음에 팝업을 열 때 지운다
+let savedMember = null; // 마지막으로 저장한 로그인 회원 id — 바뀌면 기록 정지 (#95)
+let noticeAt = null;   // 지금 판(NOTICE_V)의 안내를 확인한 때(ISO) | null (#95)
 
 const authReady = Promise.all([
-  chrome.storage.local.get(K_AUTH).then((r) => { A = r[K_AUTH] || null; }),
+  chrome.storage.local.get(K_AUTH).then((r) => { A = r[K_AUTH] || null; savedMember = A ? A.memberId : null; }),
   chrome.storage.session.get(K_MSG).then((r) => { const m = r[K_MSG] || {}; authErr = m.err || null; authNote = m.note || null; noteSeen = !!m.seen; }),
+  chrome.storage.local.get(K_NOTICE).then((r) => { const n = r[K_NOTICE]; noticeAt = n && n.v === NOTICE_V ? n.at : null; }),
 ]);
 
 // 문구는 바꿀 때마다 storage.session 에도 둔다. 저장이 실패해도 메모리 값은 그대로 보인다 — 실패는 콘솔에
@@ -129,6 +146,17 @@ async function api(path, { method = 'GET', body, token } = {}) {
 async function saveAuth() {
   if (A) await chrome.storage.local.set({ [K_AUTH]: A });
   else await chrome.storage.local.remove(K_AUTH);
+  const was = savedMember;
+  savedMember = A ? A.memberId : null;
+  if (was !== savedMember) stopForLogout();      // 로그아웃 중 기록이 이어지다 다른 회원이 연결된 경우도 (검토 12-01)
+}
+
+// 로그아웃 · 다른 회원 · 로그인 끝남 → 기록 정지 (#95). 엔진 줄(serial)에 걸어만 두고 기다리지 않는다
+//   — 로그인 일(authSerial)이 엔진 줄을 기다리면 안 된다(머리 주석 "네트워크를 기다리는 일은 serial 밖").
+function stopForLogout() {
+  ready.then(() => (S.recording ? handle({ rbc: 'stop', reason: 'logout' }, {}) : null))
+    .then((r) => { if (r && r.rbc === 'stop') setNote('로그아웃돼서 기록을 멈췄어요'); })
+    .catch((e) => setErr(`로그아웃 뒤 기록 정지 실패: ${(e && e.message) || e}`));
 }
 
 // 재발급 — 동시에 하나만. 기다리는 쪽은 같은 약속을 받는다.
@@ -261,7 +289,11 @@ async function returnFromLogin(tab) {
 
 Object.assign(VERSION, {
   ready: authReady,
-  async gate() { return A ? null : 'no-login'; },
+  async gate() {
+    if (!A) return 'no-login';
+    if (!noticeAt) return 'no-notice';            // 첫 기록 전 수집 안내 (#95)
+    return exclGate();                            // 이 회원 수집 제외 목록 (#95, bg-service)
+  },
   tester() { return A ? { memberId: A.memberId } : null; },
   status() {
     return {
@@ -270,6 +302,9 @@ Object.assign(VERSION, {
       loginNote: authNote,
       testServer: API_BASE !== PROD_API ? API_BASE : null,   // 시험 서버 빌드면 팝업 맨 위에 주소를 띄운다 (#34)
       web: WEB_SESSIONS,                                       // 팝업 [웹에서 내 기록 보기]가 직접 연다 (#40)
+      privacy: WEB_PRIVACY,                                    // 안내 카드의 개인정보처리방침 링크 (#95)
+      notice: { ok: !!noticeAt, at: noticeAt, v: NOTICE_V },   // 첫 기록 전 수집 안내 (#95)
+      excl: exclState(),                                       // 시작 거절 원문 (#95, bg-service)
     };
   },
 });
@@ -292,12 +327,23 @@ Object.assign(handlers, {
     authSerial(check).catch((e) => setErr(`로그인 확인 실패: ${e.message || e}`));
     return { ok: true };
   },
+  // 팝업 안내 카드 [확인하고 기록 시작] (#95). 저장이 실패하면 던진다 → 팝업에 원문, 시작도 안 함
+  async noticeOk() { return saveNotice(); },
   // 팝업 [로그아웃]
   async logout() {
     authReady.then(logout).catch((e) => setErr(`로그아웃 실패: ${e.message || e}`));   // 줄에 서지 않는다
     return { ok: true };
   },
 });
+
+// 수집 안내 확인 저장 (#95) — 팝업 noticeOk · 웹 JIN_NOTICE_OK 같은 길. 저장이 실패하면 던진다(시작도 안 함)
+async function saveNotice() {
+  await authReady;
+  const at = new Date().toISOString();
+  await chrome.storage.local.set({ [K_NOTICE]: { v: NOTICE_V, at } });
+  noticeAt = at;
+  return { ok: true, at };
+}
 
 // 웹에 알리는 기록 상태 (#81). 엔진 저장본(S)을 읽은 뒤에 불러야 한다 — 서비스 워커가 막 깼으면 빈 상태라서
 function recState() {
@@ -314,9 +360,14 @@ const EXTERNAL = {
   async JIN_STATUS() {
     await ready;
     return Object.assign(
-      { loggedIn: !!A, memberId: A ? A.memberId : null, version: chrome.runtime.getManifest().version },
+      { loggedIn: !!A, memberId: A ? A.memberId : null, version: chrome.runtime.getManifest().version,
+        notice: !!noticeAt },                     // 수집 안내 확인했나 (#95) — 웹이 [수집 시작] 전에 안내 창을 띄울지 정한다
       recState(),
     );
+  },
+  // 웹 안내 창 [확인하고 시작] (#95). 그다음 웹이 JIN_START 를 보낸다
+  async JIN_NOTICE_OK() {
+    return saveNotice();
   },
   async JIN_START() {
     await ready;

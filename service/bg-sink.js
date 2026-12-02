@@ -55,10 +55,13 @@
  *   늦게 와서 빠진 기록 수(Q.late). 셋 다 지운 청크들에 관한 옛 이야기다(11-05 서현).
  *   기록 중 · 정지 뒤 마지막 청크를 만드는 중이면 거절한다 — 지금 세션 청크를 지우면 번호에 빈칸이 생긴다.
  *   보내는 중이던 청크 하나는 서버에 닿을 수 있다. 그 돌기의 실패 원문은 clearGen 으로 버린다(지운 청크 것이라).
+ *   팝업 [이 브라우저의 기록 지우기](#95) → clearLocal = clearOut + 브라우저 원본 로그('rec:' 키)까지 지우고 엔진 상태를 빈 것으로.
+ *     원본은 원래 다음 [기록 시작] 때까지 남았다(외부 검토 12-01). 거절 조건은 clearOut 과 같다(기록 중 · 마지막 청크 만드는 중).
+ *     마지막 청크를 다 만든 뒤라 원본은 보낼 상자와 겹치는 사본 — 지워도 보낼 것은 그대로 보낼 상자 몫(같이 지움).
  *
  * 자르기는 엔진 serial 안에서만 한다(로그 읽기 · 쓰기가 put 과 꼬이지 않게). 실패는 원문을 Q.err → 팝업 빨간 줄.
  * ========================================================================== */
-/* global VERSION, S, REC, serial, A, K_AUTH, authed, handlers */
+/* global VERSION, S, REC, serial, A, K_AUTH, authed, handlers, removeLog, emptyState, saveState */
 'use strict';
 
 const K_SINK = 'sink:cur';
@@ -388,7 +391,17 @@ VERSION.status = function status() {
   });
 };
 
-Object.assign(handlers, { clearOut });   // 팝업 [보내지 않은 청크 지우기] (#40)
+// 팝업 [이 브라우저의 기록 지우기] (#95, serial 안). 머리 주석 "사용자가 지우기"
+async function clearLocal() {
+  const r = await clearOut();
+  if (!r.ok) return r;
+  await removeLog();
+  S = emptyState();                                       // 팝업 숫자(글 · 유닛 · 기록)도 0 — 지운 세션 이야기
+  await saveState();
+  return { ok: true, cleared: r.cleared };
+}
+
+Object.assign(handlers, { clearOut, clearLocal });   // 팝업 [보내지 않은 청크 지우기] (#40) · [이 브라우저의 기록 지우기] (#95)
 
 // 리스너는 최상위 동기 등록 — 알람이 꺼진 서비스 워커를 깨운다
 chrome.alarms.onAlarm.addListener((a) => {

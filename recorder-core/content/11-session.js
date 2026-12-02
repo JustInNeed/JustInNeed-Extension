@@ -4,15 +4,16 @@
  * 소유: session(background 세션 상태의 읽기 전용 사본, 최상위만), lastKey
  * 의존(직접 호출): 0-core, 2-units(무한 스크롤 의심의 앞 글 표본, #78), 6-frames
  * 발행: session:changed, session:link, export:ready, ui:panel, overlay:pref, idle:clock, skip:page(#49), popup:perf(#66), nav:hint(#78),
- *       eval:fail(#83 여러 글 버전)
+ *       eval:fail(#83 여러 글 버전), page:stored(#91 패널용 — page 기록에 실제로 쓴 문단 수)
  * 구독: seg:page, seg:flush, label:mode, scan:done, label:done, eval:go, activity,
- *       ui:rec, ui:export, ui:query, ui:idletest, ui:overlay, stat
+ *       ui:rec, ui:export, ui:query, ui:idletest, ui:overlay, stat, frames:out(#93 프레임 중계)
  *
  * --- 이 레이어가 하는 일 ----------------------------------------------------
  *   content script 와 background 사이의 유일한 통로다. chrome.runtime 은
  *   이 파일에서만 쓴다. 5-recorder 는 seg:* 사실만 발행하고, 여기서 background
  *   로 실어 나른다. background 의 명령(start/stop)은 여기서 받아 6-frames 로
- *   primary 에게 보낸다.
+ *   primary 에게 보낸다. 6-frames 의 프레임 간 명령 · 답도 여기서 background 중계로
+ *   보내고 받는다(frames:out → relay → RBC.frames.receive, #93).
  *
  * --- 세션 권한은 background 에만 있다 ----------------------------------------
  *   여기는 세션을 만들지 않는다. 버튼(ui:rec)도 background 에 요청만 하고,
@@ -134,7 +135,12 @@
   //   chrome.runtime 은 직접 쓸 수 있으므로 최상위를 거치지 않는다.
   //   tabId 는 싣지 않는다 — background 가 sender.tab.id 로 붙인다.
   // ==========================================================================
-  bus.on('seg:page', (d) => toBg(Object.assign({ rbc: 'page' }, d)));
+  // background 는 바뀐 문단만 로그에 쓰고 몇 개 썼는지 돌려준다(#91, bg-core pageDelta). 패널에 보이도록 알린다.
+  bus.on('seg:page', (d) => toBg(Object.assign({ rbc: 'page' }, d)).then((r) => {
+    if (r && r.ok && r.pageTotal != null) {
+      bus.emit('page:stored', { segId: d.segId, wrote: r.pageWrote, total: r.pageTotal, chars: r.pageChars || [0, 0] });
+    }
+  }).catch((e) => console.warn('[RBC] page:stored 표시 실패', e)));
   bus.on('seg:flush', (d) => toBg(Object.assign({ rbc: 'flush' }, d)));
 
   // 입력 = 움직임 → background 의 무동작 시계 (#26). 간격은 4-input 이 둔다(CFG.ACTIVITY_PING_MS).
@@ -164,6 +170,19 @@
     if (r && r.ok === false) bus.emit('eval:fail', { why: r.why });
   }));
 
+  // 프레임 중계 (#93): 6-frames 의 프레임 간 명령 · 답을 background 를 거쳐 옮긴다(bg-core relay).
+  //   전에는 window.postMessage 라 페이지 스크립트가 흉내 내거나 엿볼 수 있었다. 받은 건 6-frames 로 넘긴다(11 → 6 직접 호출).
+  //   to = 'all'(최상위 → 같은 탭 모든 프레임) | 'top'(iframe → 최상위).
+  //   패널 연결 표시에 남는 것: background 에 못 닿음 · 거절(relay-not-top 등) · 답(to 'top')을 최상위에 못 건넴(relay-top: 크롬 원문).
+  //   명령(to 'all')을 어느 프레임이 못 받았는지는 안 보인다(받는 프레임이 없는 게 정상인 경우와 못 가른다).
+  bus.on('frames:out', (d) => toBg({ rbc: 'relay', to: d.to, msg: d.msg }));
+  chrome.runtime.onMessage.addListener((m, _sender, reply) => {
+    if (!m || m.rbc !== 'frames' || !m.msg) return false;
+    RBC.frames.receive(m.msg);
+    reply({ ok: true });          // 받았다는 답 — background 가 최상위 배달 실패를 가를 수 있게
+    return false;
+  });
+
   if (!IS_TOP) return;          // 이하 전부 최상위 전용
 
   // ==========================================================================
@@ -179,6 +198,9 @@
       sessionId: m.sessionId, epoch: m.epoch, query: m.query || null, mode: m.mode || null,
       skip: Array.isArray(m.skip) ? m.skip : [], skipInfo: m.skipInfo || null,
     };
+    // #96 실사용(mode 'server') 기록 전 · 정지 뒤 = 조용히(저절로 도는 스캔 없음). 시작이 오면 풀려 미뤄 둔 첫 스캔이 돈다.
+    //   조용함을 먼저 바꾸고 알린다 — 패널이 session:changed 때 새 값을 그리게.
+    RBC.frames.setQuiet(session.mode === 'server' && !session.recording);
     bus.emit('session:changed', Object.assign({}, session));
     if (m.idle) bus.emit('idle:clock', m.idle);
     if (!session.recording) toastWant = null;             // 보이기 전에 정지됐으면 알림도 안 띄운다 (#49)
@@ -347,6 +369,9 @@
   }
 
   bus.on('scan:done', resync);
+  // #96 부팅: 세션 상태를 먼저 물어 조용히 할지 정한다(10-boot 첫 스캔은 FIRST_SCAN_DELAY 뒤라 대개 그 전에 답이 온다).
+  //   합류는 하지 않는다 — 전처럼 첫 스캔 뒤 scan:done 이 한다(데이터 수집 버전 순서 그대로). 답이 없으면 조용함은 모름 = 전처럼 스캔.
+  toBg({ rbc: 'hello' }).then(applySession);
   // 본문을 못 찾은 문서(로그인 화면 등 글자가 거의 없는 곳)는 scan:done 이 안 와서 위 합류가 없다 →
   //   기록 안 할 주소인지 알리지 못해 아이콘이 회색이 안 됐다(#86, 탭을 오가야 visibilitychange 로 뒤늦게 됨).
   //   첫 재시도 때 · 끝내 실패했을 때 주소만 맞춰 본다. 합류(start)는 하지 않는다 — 본문이 없으니.
@@ -536,7 +561,7 @@
         hint.last = { from: fromKey, to: key, left, t: now };
         bus.emit('nav:hint', Object.assign({}, hint));
       }
-      RBC.frames.doScan();
+      RBC.frames.bootScan();          // #96 실사용 대기 중이면 붙잡아 두고 시작할 때 (검토 12-01 — 전엔 대기 중에도 글을 옮길 때마다 읽었다)
     }, CFG.FIRST_SCAN_DELAY);
   }
 
