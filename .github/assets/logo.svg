@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 36 36">
+  <!-- README 로고 — 확장 팝업 · 웹 사이드바 로고와 같은 새싹(#90 service/popup.html) -->
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#87d448"/><stop offset="1" stop-color="#4db02e"/></linearGradient></defs>
+  <rect width="36" height="36" rx="10" fill="url(#g)"/>
+  <g transform="translate(8 8) scale(0.8333)" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 22V11"/><path d="M12 11C12 7 15 4 19 4c0 4-3 7-7 7"/><path d="M12 14c0-3-3-6-7-6 0 4 3 6 7 6"/></g>
+</svg>

@@ -1,12 +1,29 @@
-# JustInNeed
+<p align="center">
+  <a href="https://just-in-need-fe.vercel.app/" target="_blank" rel="noreferrer noopener">
+    <img width="120" alt="JustInNeed 로고" src=".github/assets/logo.svg">
+  </a>
+</p>
 
-<img src="recorder-core/icons/icon128.png" alt="" width="64" />
+<h2 align="center">JustInNeed</h2>
 
-**웹에서 읽은 글을 나중에 다시 찾아볼 수 있게 정리해 주는 Chrome 확장 프로그램이에요.**
+<p align="center">
+  웹에서 읽은 글을 <strong>나중에 다시 찾아볼 수 있게</strong> 정리해 주는 <strong>Chrome 확장 프로그램</strong>이에요.
+</p>
 
-기록을 켜고 글을 읽으면, 방문한 페이지와 집중해서 읽은 부분을 바탕으로 읽기 세션을 만들어요. 분석이 끝나면 JustInNeed 웹에서 방문한 페이지 목록, 요약, 마인드맵을 볼 수 있어요.
+<p align="center">
+  <a href="https://just-in-need-fe.vercel.app/" target="_blank" rel="noreferrer noopener"><img alt="JustInNeed 웹사이트" src="https://img.shields.io/badge/Website-4db02e.svg?&style=for-the-badge&logo=googlechrome&logoColor=white"></a>
+  <a href="https://just-in-need-fe.vercel.app/privacy" target="_blank" rel="noreferrer noopener"><img alt="개인정보처리방침" src="https://img.shields.io/badge/Privacy-4db02e.svg?&style=for-the-badge&logo=shieldsdotio&logoColor=white"></a>
+  <a href="https://github.com/JustInNeed/JustInNeed-Extension/issues/new/choose" target="_blank" rel="noreferrer noopener"><img alt="오류 신고" src="https://img.shields.io/badge/Report_a_bug-4db02e.svg?&style=for-the-badge&logo=github&logoColor=white"></a>
+</p>
 
-[JustInNeed 웹사이트](https://just-in-need-fe.vercel.app/)
+<br/>
+
+<p align="center">
+  기록을 켜고 글을 읽으면, 방문한 페이지와 <strong>집중해서 읽은 부분</strong>을 바탕으로 읽기 세션을 만들어요.<br/>
+  분석이 끝나면 JustInNeed 웹에서 방문한 페이지 목록, <strong>요약</strong>, <strong>마인드맵</strong>을 볼 수 있어요.
+</p>
+
+<br/>
 
 ## 사용 방법
 
