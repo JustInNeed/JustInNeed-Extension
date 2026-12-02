@@ -214,6 +214,9 @@
   //   seg = 엔진 목록에만(#86): url 과 상관없이 모든 사이트 — 주소 경로의 한 칸이 이 모양(정규식 글자, 대소문자 무시)이면 걸림.
   //     로그인 · 회원가입 화면(/member/login.php · /users/sign_in · /join). 칸 **전체**가 맞아야 해서 /join-the-team 같은 글 주소는 안 걸림.
   //     except = 안 거는 도메인(정규식 글자, home 과 같음) · exceptPath = 안 거는 경로 모양(정규식 글자, 대소문자 무시) — 위키 /wiki/Login · 문서 /docs/…/sign-in · 태그 /tag/login 같은 글 주소.
+  //   unlessSel = 엔진 목록에만(#90, 11-30 서현 "화면 내용으로 가르기"): 지금 문서에 이 칸(CSS 선택자)이 하나라도 있으면 안 건다.
+  //     같은 주소가 블로그 설정 · 스킨에 따라 글 목록이기도 본문 통째이기도 한 화면(티스토리 카테고리 · 첫 화면) — 본문 칸이 없을 때만 목록.
+  //     문서를 보는 건 이 조건뿐이라 탭(최상위 문서)에서 부를 때만 뜻이 있다. 선택자가 틀려 querySelector 가 던지면 안 건다(막지 않는 쪽).
   //   돌려주는 것 = 처음 걸린 규칙 { url, why } | null
   // ==========================================================================
   function dec(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
@@ -258,6 +261,11 @@
         let all = true;
         new URLSearchParams(rQuery).forEach((v, k) => { if (!u.searchParams.getAll(k).includes(v)) all = false; });
         if (!all) continue;
+      }
+      if (r.unlessSel) {
+        let found = true;
+        try { found = typeof document !== 'undefined' && !!document.querySelector(r.unlessSel); } catch (e) { found = true; }
+        if (found) continue;
       }
       return r;
     }

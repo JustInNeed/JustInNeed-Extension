@@ -206,6 +206,10 @@ const NO_RECORD_SITES = [
   //   하위 도메인(블로그이름.tistory.com)에만 있어 이 줄에 안 걸림. 로그인 /auth 는 위 login 줄 · 검색은 바로 위 search 줄이 먼저 걸림.
   //   홈 /?category= 가 일반 첫 화면 규칙에 안 걸린 이유: ?쿼리가 붙은 첫 화면은 글일 수 있어(워드프레스 /?p=123) 일부러 안 거는 규칙.
   { url: 'tistory.com', why: 'list', exactHost: true },
+  // 티스토리 블로그 카테고리 · 태그 · 보관함 · 첫 화면(#90, 11-30 서현): 블로그 설정 · 스킨에 따라 글 목록(제목 · 요약)이기도, 글 본문 통째이기도 함
+  //   → 주소로 못 가름. 화면에 글 본문 칸(1-stream SITE_BOXES 티스토리 칸과 같은 선택자)이 하나도 없을 때만 목록(unlessSel, 0-core skipMatch).
+  //   본문 칸이 있으면 기록(11-30 원칙: 본문이 뜰 수 있는 화면은 막지 않음). 글 /entry/… · /<번호> 는 경로 모양이 달라 안 걸림. /m = 모바일.
+  { url: 'tistory.com', why: 'list', path: '^(/m)?(/(category|tag|archive)(/.*)?)?$', unlessSel: '.tt_article_useless_p_margin, .contents_style' },
   { url: 'velog.io/search', why: 'search', exactHost: true },     // velog 검색(11-30 서현 실측: 내리면 결과가 계속 붙음)
   // velog 나머지 = 글 목록(홈 · 트렌딩 · 최신 · 피드 · 태그 · 내 정보 목록 · 글쓴이 글 목록 · 시리즈). 글 = /@글쓴이/<글 주소>.
   //   /@글쓴이/posts · /series/… · /about 은 목록 · 소개 화면이라 글 모양에서 뺀다. 주소 모양 = 예상(서현 실측 전).

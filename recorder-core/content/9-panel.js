@@ -196,6 +196,7 @@
       </div>
       ${skipRule ? `<div class="rbc-link" style="color:#92400e;background:#fffbeb;border-color:#fde68a">` +
         `<b>기록 안 함: ${esc(skipRule.label || skipRule.why)}</b> (규칙 ${esc(skipRule.url)}) — 읽기는 그대로, 구간을 안 엶` +
+        (skipRule.unlessSel ? `<br>화면 판정: 본문 칸 없음 (${esc(skipRule.unlessSel)} 0개 — 있으면 기록)` : '') +
         (skipRule.closed ? '<br><b style="color:#dc2626">규칙이 늦게 와서 기록 중이던 구간을 닫음 (segend excluded)</b>' : '') + '</div>' : ''}
       ${skipInfoLine()}
       ${quietLine()}
